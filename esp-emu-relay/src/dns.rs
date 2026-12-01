@@ -81,7 +81,10 @@ pub fn resolve(query: &[u8], policy: &Policy, resolver: &Resolver) -> Option<Vec
         Err(Refusal::BAD_HOST) => return reply(RCODE_SERVFAIL, &[]),
         Err(_) => return reply(RCODE_REFUSED, &[]),
     }
-    let Ok(found) = (resolver.lookup)(&q.name, 0) else { return reply(RCODE_SERVFAIL, &[]) };
+    // A name with only private addresses gets no addresses too, so a page cannot tell the two apart
+    let Ok(found) = (resolver.lookup)(&q.name, 0) else {
+        return reply(if resolver.private_ok() { RCODE_SERVFAIL } else { 0 }, &[]);
+    };
     let mut addrs: Vec<[u8; 4]> = Vec::new();
     for a in found {
         if let IpAddr::V4(v4) = a.ip() {

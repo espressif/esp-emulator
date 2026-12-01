@@ -5,35 +5,34 @@ use std::net::UdpSocket;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
 
+use crate::clients::FlowSlot;
 use crate::conn::{Reader, Writer};
-use crate::server::{timed_out, Shared, POLL};
+use crate::server::{timed_out, Config, End, Shared, POLL};
 use crate::ws::{self, Frame, FrameReader};
 
 const MAX_DATAGRAM: usize = 65_535;
 
 /// Carries datagrams between the page's WebSocket and `sock`, a socket connected to the host.
-pub(crate) fn bridge(ws: Reader, writer: Writer, head: Vec<u8>, sock: UdpSocket, idle: Duration, label: &str) {
+pub(crate) fn bridge(ws: Reader, writer: Writer, head: Vec<u8>, sock: UdpSocket, config: &Config, slot: &FlowSlot, label: &str) {
     let Ok(sock_in) = sock.try_clone() else { return };
+    let client = writer.client_ip();
     let _ = ws.set_nodelay();
     let _ = ws.set_read_timeout(POLL);
     let _ = sock.set_read_timeout(Some(POLL));
-    let shared = Arc::new(Shared::new(writer));
+    let shared = Arc::new(Shared::new(writer, slot, config, false));
     let upstream = {
         let shared = shared.clone();
-        thread::spawn(move || ws_to_udp(ws, head, sock, &shared))
+        thread::Builder::new().spawn(move || ws_to_udp(ws, head, sock, &shared))
     };
-    let was_idle = udp_to_ws(sock_in, &shared, idle);
+    let Ok(upstream) = upstream else {
+        shared.out.lock().unwrap().close(ws::CLOSE_ERROR);
+        return shared.log_end(client, label, End::Normal);
+    };
+    let end = udp_to_ws(sock_in, &shared, config.idle);
     shared.done.store(true, Ordering::Relaxed);
     let _ = upstream.join();
-    println!(
-        "{label} up {} B, down {} B, {:.1} s{}",
-        shared.up.load(Ordering::Relaxed),
-        shared.down.load(Ordering::Relaxed),
-        shared.started.elapsed().as_secs_f64(),
-        if was_idle { ", idle" } else { "" }
-    );
+    shared.log_end(client, label, end);
 }
 
 fn ws_to_udp(mut ws: Reader, head: Vec<u8>, sock: UdpSocket, shared: &Shared) {
@@ -44,8 +43,10 @@ fn ws_to_udp(mut ws: Reader, head: Vec<u8>, sock: UdpSocket, shared: &Shared) {
         loop {
             match reader.next() {
                 Ok(Some(Frame::Data(data))) => {
-                    shared.up.fetch_add(data.len() as u64, Ordering::Relaxed);
-                    shared.touch();
+                    if !shared.count(true, data.len()) {
+                        shared.out.lock().unwrap().close(ws::CLOSE_POLICY);
+                        return;
+                    }
                     // A lost datagram is normal for UDP, so a send error does not end the flow
                     let _ = sock.send(&data);
                 }
@@ -79,16 +80,21 @@ fn ws_to_udp(mut ws: Reader, head: Vec<u8>, sock: UdpSocket, shared: &Shared) {
     }
 }
 
-/// Returns true when the flow ended on the idle timeout.
-fn udp_to_ws(sock: UdpSocket, shared: &Shared, idle: Duration) -> bool {
+fn udp_to_ws(sock: UdpSocket, shared: &Shared, idle: std::time::Duration) -> End {
     let mut buf = vec![0u8; MAX_DATAGRAM];
     loop {
+        if shared.expired() {
+            shared.out.lock().unwrap().close(ws::CLOSE_POLICY);
+            return End::TimeLimit;
+        }
         match sock.recv(&mut buf) {
             Ok(n) => {
-                shared.down.fetch_add(n as u64, Ordering::Relaxed);
-                shared.touch();
+                if !shared.count(false, n) {
+                    shared.out.lock().unwrap().close(ws::CLOSE_POLICY);
+                    return End::Normal;
+                }
                 if !shared.out.lock().unwrap().send(ws::OP_BINARY, &buf[..n]) {
-                    return false;
+                    return End::Normal;
                 }
             }
             Err(e) if timed_out(&e) => {
@@ -96,14 +102,14 @@ fn udp_to_ws(sock: UdpSocket, shared: &Shared, idle: Duration) -> bool {
                 let was_idle = shared.idle_for() > idle;
                 if closed || was_idle {
                     shared.out.lock().unwrap().close(ws::CLOSE_NORMAL);
-                    return was_idle;
+                    return if was_idle { End::Idle } else { End::Normal };
                 }
             }
             // An ICMP port unreachable for an earlier datagram; the host can still answer later ones
             Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset) => {}
             Err(_) => {
                 shared.out.lock().unwrap().close(ws::CLOSE_ERROR);
-                return false;
+                return End::Normal;
             }
         }
     }

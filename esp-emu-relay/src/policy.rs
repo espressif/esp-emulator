@@ -2,6 +2,8 @@
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// A refused request: the HTTP status and the reason that the page reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,11 +19,17 @@ impl Refusal {
     pub const ORIGIN: Refusal = Refusal { status: 403, reason: "origin not allowed" };
     pub const HOST: Refusal = Refusal { status: 403, reason: "host not allowed" };
     pub const PORT: Refusal = Refusal { status: 403, reason: "port not allowed" };
-    pub const NOT_PUBLIC: Refusal = Refusal { status: 403, reason: "address not public" };
+    pub const UDP: Refusal = Refusal { status: 403, reason: "udp not allowed" };
+    pub const TOKEN: Refusal = Refusal { status: 401, reason: "token required" };
+    /// The host does not resolve, or resolves only to addresses that the relay does not connect to;
+    /// one answer for both, so that a page cannot learn which private names exist.
+    pub const NOT_PUBLIC: Refusal = Refusal { status: 403, reason: "no public address" };
     pub const TOO_MANY: Refusal = Refusal { status: 429, reason: "too many flows" };
+    pub const BUDGET: Refusal = Refusal { status: 429, reason: "byte budget used" };
     pub const LOOKUP: Refusal = Refusal { status: 502, reason: "lookup failed" };
     pub const CONNECT: Refusal = Refusal { status: 502, reason: "connect failed" };
     pub const GONE: Refusal = Refusal { status: 404, reason: "no such connection" };
+    pub const NO_FORWARDS: Refusal = Refusal { status: 404, reason: "no port forwards" };
 }
 
 /// True when `text` matches `pattern`, where `*` stands for exactly one DNS label. Case-insensitive.
@@ -88,6 +96,56 @@ pub fn is_public(ip: IpAddr) -> bool {
     }
 }
 
+/// A network on one of this computer's interfaces, as an address and a prefix length.
+pub type LocalNet = (IpAddr, u8);
+
+/// How long the relay keeps the interface list; a laptop changes networks.
+const LOCAL_NETS_TTL: Duration = Duration::from_secs(30);
+static LOCAL_NETS: Mutex<Option<(Instant, Vec<LocalNet>)>> = Mutex::new(None);
+
+/// The network of an interface address: a broken mask wider than /8 or /32 is narrowed, so that it
+/// cannot refuse most of the internet.
+pub fn local_net(ip: IpAddr, prefix: u8) -> LocalNet {
+    match ip {
+        IpAddr::V4(_) => (ip, prefix.clamp(8, 32)),
+        IpAddr::V6(_) => (ip, prefix.clamp(32, 128)),
+    }
+}
+
+/// `ip` is on `net`.
+pub fn on_net(ip: IpAddr, (net, prefix): LocalNet) -> bool {
+    match (ip, net) {
+        (IpAddr::V4(a), IpAddr::V4(n)) => in_net(u32::from(a) as u128, u32::from(n) as u128, prefix, 32),
+        (IpAddr::V6(a), IpAddr::V6(n)) => in_net(u128::from(a), u128::from(n), prefix, 128),
+        _ => false,
+    }
+}
+
+// The public networks on this computer's interfaces, read again after LOCAL_NETS_TTL
+fn local_nets() -> Vec<LocalNet> {
+    let mut cache = LOCAL_NETS.lock().unwrap();
+    if let Some((_, nets)) = cache.as_ref().filter(|(read_at, _)| read_at.elapsed() < LOCAL_NETS_TTL) {
+        return nets.clone();
+    }
+    let nets: Vec<LocalNet> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| is_public(i.ip()))
+        .map(|i| match i.addr {
+            if_addrs::IfAddr::V4(a) => local_net(IpAddr::V4(a.ip), a.prefixlen),
+            if_addrs::IfAddr::V6(a) => local_net(IpAddr::V6(a.ip), a.prefixlen),
+        })
+        .collect();
+    *cache = Some((Instant::now(), nets.clone()));
+    nets
+}
+
+/// `is_public`, and not on a network of this computer's interfaces: a global IPv6 address of this
+/// computer or of a device on its LAN is public, but a page must not reach it without `--allow-private`.
+pub fn is_public_here(ip: IpAddr) -> bool {
+    is_public(ip) && !local_nets().into_iter().any(|net| on_net(ip, net))
+}
+
 /// Accepts every address, for `--allow-private`.
 pub fn any_address(_: IpAddr) -> bool {
     true
@@ -109,7 +167,14 @@ pub struct Resolver {
 
 impl Default for Resolver {
     fn default() -> Self {
-        Resolver { lookup: system_lookup, address_ok: is_public }
+        Resolver { lookup: system_lookup, address_ok: is_public_here }
+    }
+}
+
+impl Resolver {
+    /// The relay connects to private addresses (`--allow-private`), so a failed lookup hides nothing.
+    pub fn private_ok(&self) -> bool {
+        (self.address_ok)(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)))
     }
 }
 
@@ -149,9 +214,10 @@ impl Policy {
         if !self.ports.is_empty() && !self.ports.contains(&port) {
             return Err(Refusal::PORT);
         }
-        let addrs = (resolver.lookup)(&name, port).map_err(|_| Refusal::LOOKUP)?;
+        let failed = if resolver.private_ok() { Refusal::LOOKUP } else { Refusal::NOT_PUBLIC };
+        let addrs = (resolver.lookup)(&name, port).map_err(|_| failed)?;
         if addrs.is_empty() {
-            return Err(Refusal::LOOKUP);
+            return Err(failed);
         }
         addrs.into_iter().find(|a| (resolver.address_ok)(a.ip())).ok_or(Refusal::NOT_PUBLIC)
     }

@@ -1,6 +1,7 @@
 //! The HTTP/1.1 request head and the plain responses that the relay sends.
 
-use std::io::{self, Read};
+use std::io::{self, ErrorKind, Read};
+use std::time::{Duration, Instant};
 
 const MAX_HEAD: usize = 8 * 1024;
 
@@ -16,6 +17,11 @@ impl Request {
     /// The value of header `name` (lowercase), if present.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+
+    /// Every value of header `name` (lowercase), in the order they came.
+    pub fn header_values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.headers.iter().filter(move |(k, _)| k == name).map(|(_, v)| v.as_str())
     }
 
     /// The decoded value of query parameter `name`, if present.
@@ -71,8 +77,9 @@ fn parse(head: &str) -> Option<Request> {
     Some(Request { method, path: path.to_string(), query, headers })
 }
 
-/// Reads one request head; also returns the bytes that came after it.
-pub fn read_request(stream: &mut impl Read) -> io::Result<(Request, Vec<u8>)> {
+/// Reads one request head that arrives within `limit`; also returns the bytes that came after it.
+pub fn read_request(stream: &mut impl Read, limit: Duration) -> io::Result<(Request, Vec<u8>)> {
+    let start = Instant::now();
     let mut buf = Vec::new();
     let mut chunk = [0u8; 1024];
     loop {
@@ -84,10 +91,15 @@ pub fn read_request(stream: &mut impl Read) -> io::Result<(Request, Vec<u8>)> {
         if buf.len() > MAX_HEAD {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let n = stream.read(&mut chunk)?;
-        if n == 0 {
-            return Err(io::ErrorKind::UnexpectedEof.into());
+        if start.elapsed() >= limit {
+            return Err(io::ErrorKind::TimedOut.into());
         }
+        let n = match stream.read(&mut chunk) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => n,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => continue,
+            Err(e) => return Err(e),
+        };
         buf.extend_from_slice(&chunk[..n]);
     }
 }

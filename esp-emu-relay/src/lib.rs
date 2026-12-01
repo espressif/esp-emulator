@@ -6,11 +6,14 @@
 /// The release version. A page accepts a relay of the MAJOR it was built against.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub mod clients;
 pub mod conn;
 pub mod dns;
 pub mod http;
 pub mod inbound;
 pub mod policy;
 pub mod server;
+pub mod settings;
+pub mod tls;
 pub mod udp;
 pub mod ws;

@@ -6,7 +6,9 @@ use sha1::{Digest, Sha1};
 use crate::http::Request;
 
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-const MAX_FRAME: usize = 1 << 20;
+/// The largest frame, and the largest message a fragmented one joins into: a UDP datagram fits, and
+/// a page never sends TCP bytes in larger pieces, so a client cannot park much memory per flow.
+const MAX_FRAME: usize = 64 * 1024;
 const MAX_TEXT: usize = 32;
 
 pub const OP_CONTINUATION: u8 = 0;
@@ -21,6 +23,8 @@ pub const CLOSE_NORMAL: u16 = 1000;
 pub const CLOSE_NO_STATUS: u16 = 1005;
 pub const CLOSE_PROTOCOL: u16 = 1002;
 pub const CLOSE_UNSUPPORTED: u16 = 1003;
+/// A flow over its time limit or its client's byte budget.
+pub const CLOSE_POLICY: u16 = 1008;
 pub const CLOSE_ERROR: u16 = 1011;
 
 /// The `Sec-WebSocket-Key` of a valid upgrade request, or `None`.

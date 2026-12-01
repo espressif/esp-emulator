@@ -38,3 +38,6 @@ The relay has its own version in `Cargo.toml` and its own GitHub release,
 page works with every relay of the `MAJOR` it was built for, and says so
 when it finds another. The page and the installers name the version they
 were built with.
+
+[CHANGELOG.md](CHANGELOG.md) has a section for each release, and that section
+is the text of the GitHub release.

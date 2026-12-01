@@ -1,5 +1,5 @@
 //! Port forwards to the firmware. A page holds one `/listen` WebSocket, which gets a message
-//! for each connection to a forward port; the page claims the connection with `/accept?id=N`.
+//! for each connection to a forward port; the page claims the connection with `/accept?id=N&session=K`.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -9,16 +9,20 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::clients::{log, Clients};
 use crate::conn::{Reader, Writer};
 use crate::http::Request;
 use crate::policy::Refusal;
-use crate::server::{bridge, credit, refuse, timed_out, Config, Flows, POLL};
+use crate::server::{bridge, credit, hex, random_bytes, refuse, same_bytes, timed_out, Config, Host, POLL};
 use crate::ws::{self, Frame, FrameReader};
 
 /// `[1][host port: u16 BE][firmware port: u16 BE]`, one per forward when `/listen` opens.
 pub const MSG_FORWARD: u8 = 1;
 /// `[2][id: u32 BE][firmware port: u16 BE]`, one per connection to a forward port.
 pub const MSG_CONNECTION: u8 = 2;
+/// `[3][session key: 16 bytes]`, the first message when `/listen` opens. `/accept` sends the key in
+/// hex as `session`, so only the page that got a connection can claim it.
+pub const MSG_SESSION: u8 = 3;
 /// The close code for a `/listen` WebSocket that a newer one replaced.
 pub const CLOSE_REPLACED: u16 = 4000;
 /// A connection that no page claims in this time is closed.
@@ -48,18 +52,41 @@ struct Pending {
     stream: TcpStream,
     forward: Forward,
     since: Instant,
+    /// The `/listen` session that the connection was offered to.
+    page: u64,
+}
+
+/// The `/listen` WebSocket that takes the connections.
+struct Page {
+    id: u64,
+    key: [u8; 16],
+    writer: Writer,
 }
 
 /// The page that takes the connections, and the connections that it did not claim yet.
 #[derive(Default)]
 pub(crate) struct Inbound {
-    page: Mutex<Option<(u64, Writer)>>,
+    page: Mutex<Option<Page>>,
     pending: Mutex<HashMap<u32, Pending>>,
     next_id: AtomicU32,
     next_page: AtomicU64,
 }
 
 impl Inbound {
+    // Connection `id`, if `session` is the key of the page that it was offered to and that page still listens
+    fn claim(&self, id: u32, session: &str) -> Option<Pending> {
+        let page = self.page.lock().unwrap();
+        let page = page.as_ref().filter(|p| same_bytes(hex(&p.key).as_bytes(), session.as_bytes()))?;
+        let mut pending = self.pending.lock().unwrap();
+        pending.get(&id).filter(|c| c.page == page.id)?;
+        pending.remove(&id)
+    }
+
+    // True while `id` is the page that takes the connections
+    fn listening(&self, id: u64) -> bool {
+        self.page.lock().unwrap().as_ref().is_some_and(|p| p.id == id)
+    }
+
     fn expire(&self) {
         self.pending.lock().unwrap().retain(|_, p| p.since.elapsed() < CLAIM_TIMEOUT);
     }
@@ -68,15 +95,16 @@ impl Inbound {
     fn offer(&self, stream: TcpStream, forward: Forward) {
         self.expire();
         let page = self.page.lock().unwrap();
-        let Some((_, writer)) = page.as_ref() else {
-            println!("inbound :{} closed: no page listens", forward.host_port);
+        let Some(Page { id: page_id, writer, .. }) = page.as_ref() else {
+            let client = stream.peer_addr().ok().map(|a| a.ip());
+            log(client, &format!("inbound :{} closed: no page listens", forward.host_port));
             return;
         };
         let id = self.next_id.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         let mut msg = vec![MSG_CONNECTION];
         msg.extend_from_slice(&id.to_be_bytes());
         msg.extend_from_slice(&forward.guest_port.to_be_bytes());
-        self.pending.lock().unwrap().insert(id, Pending { stream, forward, since: Instant::now() });
+        self.pending.lock().unwrap().insert(id, Pending { stream, forward, since: Instant::now(), page: *page_id });
         if writer.write_all(&ws::encode(ws::OP_BINARY, &msg)).is_err() {
             self.pending.lock().unwrap().remove(&id);
         }
@@ -98,6 +126,12 @@ pub(crate) fn listen(mut reader: Reader, writer: Writer, req: &Request, head: Ve
     if writer.write_all(&ws::accept_response(key)).is_err() {
         return;
     }
+    let session = random_bytes();
+    let mut msg = vec![MSG_SESSION];
+    msg.extend_from_slice(&session);
+    if writer.write_all(&ws::encode(ws::OP_BINARY, &msg)).is_err() {
+        return;
+    }
     for f in &config.forwards {
         let mut msg = vec![MSG_FORWARD];
         msg.extend_from_slice(&f.host_port.to_be_bytes());
@@ -107,11 +141,11 @@ pub(crate) fn listen(mut reader: Reader, writer: Writer, req: &Request, head: Ve
         }
     }
     let id = inbound.next_page.fetch_add(1, Ordering::Relaxed);
-    if let Some((_, old)) = inbound.page.lock().unwrap().replace((id, writer.clone())) {
-        let _ = old.write_all(&ws::encode_close(CLOSE_REPLACED));
-        old.shutdown();
+    if let Some(old) = inbound.page.lock().unwrap().replace(Page { id, key: session, writer: writer.clone() }) {
+        let _ = old.writer.write_all(&ws::encode_close(CLOSE_REPLACED));
+        old.writer.shutdown();
     }
-    println!("A page takes the inbound connections");
+    log(writer.client_ip(), "A page takes the inbound connections");
     let _ = reader.set_read_timeout(POLL);
     let mut frames = FrameReader::default();
     frames.push(&head);
@@ -134,12 +168,18 @@ pub(crate) fn listen(mut reader: Reader, writer: Writer, req: &Request, head: Ve
         }
         match reader.read(&mut buf) {
             Ok(n) if n > 0 => frames.push(&buf[..n]),
-            Err(e) if timed_out(&e) => inbound.expire(),
+            Err(e) if timed_out(&e) => {
+                inbound.expire();
+                // A newer /listen replaced this one: its close frame went out, so stop holding the connection
+                if !inbound.listening(id) {
+                    break;
+                }
+            }
             _ => break,
         }
     }
     let mut page = inbound.page.lock().unwrap();
-    if page.as_ref().is_some_and(|(p, _)| *p == id) {
+    if page.as_ref().is_some_and(|p| p.id == id) {
         *page = None;
     }
 }
@@ -151,7 +191,7 @@ pub(crate) fn accept(
     req: &Request,
     head: Vec<u8>,
     config: &Config,
-    flows: &Arc<Flows>,
+    clients: &Arc<Clients>,
     inbound: &Inbound,
 ) {
     let Some(key) = ws::upgrade_key(req) else { return refuse(writer, Refusal::BAD_REQUEST, "accept", 0) };
@@ -159,18 +199,18 @@ pub(crate) fn accept(
         return refuse(writer, Refusal::ORIGIN, "accept", 0);
     }
     let id = req.param("id").and_then(|id| id.parse::<u32>().ok());
-    let Some(pending) = id.and_then(|id| inbound.pending.lock().unwrap().remove(&id)) else {
+    let Some(pending) = id.and_then(|id| inbound.claim(id, req.param("session").unwrap_or(""))) else {
         return refuse(writer, Refusal::GONE, "accept", 0);
     };
     let host_port = pending.forward.host_port;
-    let Some(slot) = reader.peer_addr().ok().and_then(|a| flows.acquire(a.ip(), config.max_flows_per_ip)) else {
-        return refuse(writer, Refusal::TOO_MANY, "inbound", host_port);
+    let slot = match writer.client_ip().ok_or(Refusal::BAD_REQUEST).and_then(|ip| clients.flow(ip)) {
+        Ok(slot) => slot,
+        Err(r) => return refuse(writer, r, "inbound", host_port),
     };
     if writer.write_all(&ws::accept_response(key)).is_err() {
         return;
     }
     let label = format!("inbound :{host_port} -> firmware :{}", pending.forward.guest_port);
     let _ = pending.stream.set_nodelay(true);
-    bridge(reader, writer, head, pending.stream, config.idle, credit(req), &label);
-    drop(slot);
+    bridge(reader, writer, head, Host::Open(pending.stream), config, &slot, credit(req), &label);
 }
