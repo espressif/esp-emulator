@@ -322,7 +322,7 @@ message, its `sim_time_ns` the instant it was sent and its payload saying what
 it is about. Nothing comes back, and nothing waits: the guest is not stopped,
 and a part with nothing to say says nothing. A part reads the payload's kind
 and ignores a kind it does not take, as a host ignores an export it does not
-know; a later channel adds kinds, not exports. Nine kinds today:
+know; a later channel adds kinds, not exports. Eleven kinds today:
 
 **`UartTx`**: what the chip transmitted on the serial line this part claimed
 (`UartClaim`), in order, as it left the TX FIFO, from the moment the
@@ -341,6 +341,23 @@ the wire would carry it, but never overruns the FIFO. Nothing in a `UartRx`
 names the port: the emulator takes it from the pads the claim named. Bytes a
 part sends before the firmware's driver has put a UART on those pads go
 nowhere, as on a board.
+
+**`TwaiBus`** and **`TwaiTx`**: the CAN bus this part claimed (`TwaiClaim`)
+as its other nodes see it. `TwaiBus` says how the chip's controller stands on
+the bus, at the claim and whenever that changes: whether it is on the bus at
+all (`online`), whether it only listens, and its bit rates. `TwaiTx` is one
+frame the controller sent, whole, stamped with the end of its EOF; the part's
+claim acknowledged it unless the claim is `silent`. A frame cut short by a
+bus error never arrives.
+
+To send a frame, return a `TwaiRx` from `part_poll`. Its `sim_time_ns` is its
+start of frame, scheduled like a pin drive: a time already past starts at
+once. On a busy bus the frame waits its turn; started together with one of
+the controller's it arbitrates by identifier. The controller receives it at
+the end of its EOF, a frame's length later at the controller's bit rate.
+Nothing in a `TwaiRx` need name the bus while the part claims one. A frame
+sent while the controller is off the bus, or before the firmware's driver
+has put a controller on the claimed pad, reaches nobody.
 
 **`PwmState`**: the period and the high time, in nanoseconds, of what a PWM
 block (LEDC, or an MCPWM generator) now puts on a pin this part named in
@@ -377,7 +394,8 @@ that level's width. The line is the pad as the chip drives it, whatever moves
 it: an RMT, LEDC or MCPWM waveform, or the firmware's own writes. A run is
 sent once it holds 512 widths, at each heartbeat and before a chip reset, so
 it comes at most a heartbeat after its edges; right after it, `part_on_pins`
-reports the pin at its last level, with the time of its last edge. A part
+reports the pin at its last level, with the time of its last edge, or the
+part's `now_ns` if that is later (see [Time](#time)). A part
 that must react inside that heartbeat names the pin in `watch_pins` instead.
 
 A run is at most 2,581 bytes, so **a part that names `edge_pins` offers a
@@ -945,6 +963,11 @@ happen and when.
 `now_ns` is the emulated clock. It is the same counter the guest firmware reads
 through `esp_timer_get_time()`, so both sides already agree on the time. It has
 nothing to do with real-world seconds.
+
+`now_ns` goes back only when the chip resets. A message can be stamped earlier
+than one the part already had, such as a run of edges from the tick that was
+still running when the last heartbeat went out: `part_on_message` gets it with
+its own `sim_time_ns`, and the calls after it keep the later `now_ns`.
 
 One warning: a part that loops forever inside a call is lost. In the browser it
 hangs the worker that runs it until the page terminates that worker, which the

@@ -72,7 +72,7 @@ driving its busy signal back), [`potentiometer`](../examples/parts/potentiometer
 chip's EN pin), [`dht22`](../examples/parts/dht22) (a whole waveform with
 `play`), [`ws2812`](../examples/parts/ws2812) (a pin read as runs of edges
 with `on_edges`), [`mhz19b`](../examples/parts/mhz19b) (a
-serial device), [`ky040`](../examples/parts/ky040) (a rotary encoder's
+serial device), [`obd2`](../examples/parts/obd2) (a node on a CAN bus), [`ky040`](../examples/parts/ky040) (a rotary encoder's
 quadrature edges, counted by the chip's PCNT), [`sg90`](../examples/parts/sg90)
 (a servo read as PWM), [`inmp441`](../examples/parts/inmp441) and
 [`max98357a`](../examples/parts/max98357a) (a microphone and an amplifier on

@@ -8,6 +8,9 @@
  * BLE advertising via NimBLE.
  */
 #include "test_smoke.h"
+#if CONFIG_BT_NIMBLE_ENABLED
+#include "esp_bt.h"
+#endif
 
 /* --------------- 10c. BLE advertise (chips with BLE) ---------------
  *
@@ -81,6 +84,13 @@ bool test_ble(void)
         FAIL_MSG(TN, "nimble_port_init failed");
         vSemaphoreDelete(g_ble_sem);
         return false;
+    }
+
+    /* nimble_port_init() initialised and enabled the controller. NimBLE never
+     * asks, but Bluedroid and applications read this before they start. */
+    if (esp_bt_controller_get_status() != ESP_BT_CONTROLLER_STATUS_ENABLED) {
+        FAIL_MSG(TN, "controller status is not ENABLED after nimble_port_init");
+        goto fail;
     }
 
     ble_hs_cfg.sync_cb = emu_ble_on_sync;

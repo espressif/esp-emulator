@@ -4,7 +4,7 @@ Run ESP32 and ESP32-C3/C5/C6/H2/P4/S3/S31 firmware in a web browser using the WA
 
 ## Hosted page
 
-Every release is deployed to GitHub Pages at **<https://espressif.github.io/esp-emulator/>** by the public mirror's `publish-pages` workflow. It is the same `www/` bundle as the release's wasm tarball, served as static files; nothing runs server-side. For networking, run `esp-emu-relay` on your computer (see [Browser Networking](#browser-networking)); the hosted page connects to it at `ws://127.0.0.1:8787`.
+Every release is deployed to GitHub Pages at **<https://espressif.github.io/esp-emulator/>** by the public mirror's `publish-pages` workflow. It is the same `www/` bundle as the release's wasm tarball, served as static files; nothing runs server-side. For networking, run `esp-emu-relay` on your computer with the command from the page's **Network** panel (see [Browser Networking](#browser-networking)); the hosted page connects to it at `ws://127.0.0.1:8787`.
 
 ## Quick Start
 
@@ -102,16 +102,20 @@ cargo build --release --manifest-path esp-emu-relay/Cargo.toml
 
 #### 2. Start it
 
+In the **Network** panel, copy the command under **Start the relay with this page's token**, and run it in a terminal:
+
 ```sh
-./esp-emu-relay
+esp-emu-relay --token <the page's token>
 ```
 
-It listens on `127.0.0.1:8787` and prints the URL to use: `ws://127.0.0.1:8787`.
+The relay listens on `127.0.0.1:8787`, and only a page with the token can use it. The page makes its token once and keeps it. **New token** makes another one, for example after you showed the command to someone.
+
+A relay that starts with no `--token`, for example with a double click, makes a new token at each start and prints the URL with it, such as `ws://127.0.0.1:8787/?token=…`. Paste that URL into **Relay URL**.
 
 #### 3. Connect from the browser
 
-1. In the **Network** panel, keep the URL `ws://127.0.0.1:8787`. The page remembers a URL that you change.
-2. Click **Connect**.
+1. In the **Network** panel, keep the URL `ws://127.0.0.1:8787`. The page remembers a URL that you change, without its token.
+2. Click **Connect**. Until the relay answers, the page asks it again every 1.5 s for 10 minutes, so you can click **Connect** before you start the relay. If a relay with another token answers, the panel says so.
 3. Click **Run**. The panel shows the open connections, and the terminal shows each host that the relay refuses.
 
 A page served over HTTPS (such as the hosted page) can use `ws://127.0.0.1` and `ws://localhost`, because browsers treat loopback addresses as secure. For a relay on another machine, an HTTPS page needs `wss://`: start the relay with `--tls-cert` and `--tls-key`, or put it behind a TLS reverse proxy.
@@ -120,69 +124,110 @@ A page served over HTTPS (such as the hosted page) can use `ws://127.0.0.1` and 
 
 | Flag | Default | Description |
 |------|---------|-------------|
+| `--config FILE` | — | Read options from FILE, one per line (see [Configuration file](#configuration-file)) |
+| `--public` | off | For a relay that serves the public (see *Public relay* below) |
+| `--check-config` | — | Print the settings the relay would use, and exit |
 | `--port N` | `8787` | Listen port |
 | `--bind ADDR` | `127.0.0.1` | Listen address |
+| `--token TOKEN` | a random token, unless `--allow-origin` is given | Every request but `GET /version` must carry `token=TOKEN`. TOKEN is 16 to 128 letters, digits, `-` or `_`. The emulator page gives a command with its own token |
 | `--allow-origin PATTERN` | any | Accept only pages from PATTERN, such as `https://*.example.com` |
 | `--allow-host PATTERN` | any public host | Connect only to host names that match PATTERN, such as `*.example.com` |
 | `--allow-port N` | any | Connect only to port N |
-| `--allow-private` | off | Also connect to loopback, private and link-local addresses. Needs `--allow-origin` and a loopback `--bind` |
-| `--forward HPORT:FPORT` | — | Give connections to port HPORT on the `--bind` address to port FPORT of the firmware. Needs `--allow-origin` |
-| `--max-flows N` | `16` | Open flows per client address |
+| `--allow-private` | off | Also connect to loopback, private and link-local addresses. Needs a loopback `--bind` |
+| `--forward HPORT:FPORT` | — | Give connections to port HPORT on the `--bind` address to port FPORT of the firmware |
+| `--max-connections N` | `256` | Open connections from all clients, flows included. Above this, the relay closes a new connection at once. Keep it below a quarter of the open-file limit (`ulimit -n`) |
+| `--max-connections-per-ip N` | `64` | Open connections per client address, flows included. An IPv6 client counts by its /56 prefix |
+| `--max-flow-time SECS` | no limit; `3600` with `--public` | Close a flow that is open for SECS |
+| `--max-mib-per-hour N` | no limit; `100` with `--public` | Close the flows of a client address that moves N MiB in an hour, up and down together. Until the hour ends, the relay refuses that address new flows with `429 byte budget used` |
+| `--trusted-proxy CIDR` | none | For connections from CIDR, such as the origin-facing ranges of a CDN in front of the relay, the client address is the last `X-Forwarded-For` entry. Limits and log lines use that address. Needs `--proxy-client-ca` unless CIDR is loopback |
+| `--proxy-client-ca FILE` | none | A connection from a `--trusted-proxy` range must also show a TLS client certificate from a CA in the PEM file FILE, or the relay closes it with no reply. On a CDN, this is origin mutual TLS. Needs `--tls-cert` and `--trusted-proxy` |
 | `--idle-timeout SECS` | `300` | Close a flow with no data for SECS |
-| `--tls-cert FILE` | — | Serve `wss://` and `https://` with this PEM certificate chain |
+| `--tls-cert FILE` | — | Serve `wss://` and `https://` with this PEM certificate chain. Reloaded when the files change |
 | `--tls-key FILE` | — | The PEM private key of `--tls-cert` |
 
 Each `--allow-*` option and `--forward` repeats or takes a comma-separated list. `*` matches one DNS label.
 
-**Caution:** with no `--allow-origin`, any web page open in your browser can use the relay. Without `--allow-private`, the relay never connects to a loopback, private, link-local, carrier-NAT, multicast or reserved address, also after a DNS lookup, so a page cannot reach your LAN through it. Use `--allow-origin` on a shared machine or with `--bind 0.0.0.0`.
+Only a page with the token can use the relay. With no `--token` and no `--allow-origin`, the relay makes a random token at each start and prints the URL with it. With `--allow-origin` and no `--token`, any page from an allowed origin can use the relay.
+
+**Caution:** do not share the token or the URL with the token. Any web page that has it can use the relay from your computer.
+
+Without `--allow-private`, the relay never connects to a loopback, private, link-local, carrier-NAT, multicast or reserved address, also after a DNS lookup. It also refuses each public network on this computer's own interfaces, such as the global IPv6 `/64` of your LAN, and reads the interfaces again every 30 s.
+
+**Caution:** a network that uses public addresses but is not on this computer's interfaces, such as an office network behind a router or a VPN route, is public to the relay. A page with the token can reach a service there.
+
+#### Configuration file
+
+`--config FILE` reads one option per line, without its leading `--`: `name = value`, or a switch alone. `#` starts a comment. Options in the file and on the command line add up.
+
+<details>
+<summary>Public relay</summary>
+
+A relay that serves everyone runs with `--public`. It names any setting it still needs. An example:
+
+```
+public
+bind = 0.0.0.0
+port = 443
+tls-cert = /etc/esp-emu-relay/fullchain.pem
+tls-key = /etc/esp-emu-relay/privkey.pem
+trusted-proxy = 192.0.2.0/24                      # the proxy in front of the relay
+proxy-client-ca = /etc/esp-emu-relay/proxy-ca.pem  # a private CA for this proxy only
+allow-origin = https://evaluation.example.com
+allow-host = mqtt.example.com
+allow-port = 8883
+```
+
+</details>
 
 #### This computer and your network
 
-To let the firmware reach a server on this computer (such as a local MQTT broker) or on your LAN, start the relay with `--allow-private` and the origin of the emulator page:
+To let the firmware reach a server on this computer (such as a local MQTT broker) or on your LAN, add `--allow-private` to the command from the emulator page:
 
 ```sh
-./esp-emu-relay --allow-private --allow-origin https://espressif.github.io
+esp-emu-relay --token <the page's token> --allow-private
 ```
 
 The firmware reaches this computer's loopback address through its gateway address, `192.168.4.1`: `mqtt://192.168.4.1:1883` goes to port 1883 of `127.0.0.1` on the computer that runs the relay. This is the same as with `--net user` in the native emulator. LAN addresses and names that resolve to them work as they are.
 
-**Caution:** `--allow-private` lets the pages that `--allow-origin` accepts reach every server on this computer and on your LAN. The relay refuses `--allow-private` without `--allow-origin`, and with a `--bind` address that is not loopback.
+**Caution:** `--allow-private` lets the page with the token, or the pages that `--allow-origin` accepts, reach every server on this computer and on your LAN. The relay refuses `--allow-private` with a `--bind` address that is not loopback.
 
 #### Port forwards
 
-To connect to a server in the firmware (such as the HTTP server example), start the relay with `--forward` and the origin of the emulator page:
+To connect to a server in the firmware (such as the HTTP server example), add `--forward` to the command from the emulator page:
 
 ```sh
-./esp-emu-relay --forward 8080:80 --allow-origin https://espressif.github.io
+esp-emu-relay --token <the page's token> --forward 8080:80
 ```
 
-Then open `http://127.0.0.1:8080/` in the browser. The **Network** panel shows each forward while the relay is connected. The relay gives each connection to the newest page that is connected to it. The relay refuses `--forward` without `--allow-origin`, because any other page could take the connections. With no page, or with no firmware on the network, the relay closes the connection. A firmware port with no server resets the connection.
+Then open `http://127.0.0.1:8080/` in the browser. The **Network** panel shows each forward while the relay is connected. The relay gives each connection to the newest page that is connected to it. Only a page with the token can take the connections. With no page, or with no firmware on the network, the relay closes the connection. A firmware port with no server resets the connection.
 
 #### Relay API
 
 | Method | Description |
 |--------|-------------|
-| `net_set_relay(url)` | Relay the firmware's TCP, UDP, DNS and SNTP through the relay at `url` (`ws://`, `wss://`, `http://` or `https://`), and take the relay's port forwards. Turns the NAT on and resets the open flows; the page gets a `TCP_CLOSE` abort for each flow that it held. `""` stops the relay. While a relay is set, `net_event_drain` returns only the `UDP6` events and those aborts |
+| `net_set_relay(url)` | Relay the firmware's TCP, UDP, DNS and SNTP through the relay at `url` (`ws://`, `wss://`, `http://` or `https://`), and take the relay's port forwards. A `token` parameter in `url`, as in the URL that the relay prints (`ws://127.0.0.1:8787/?token=…`), goes on each request. Turns the NAT on and resets the open flows; the page gets a `TCP_CLOSE` abort for each flow that it held. `""` stops the relay. While a relay is set, `net_event_drain` returns only the `UDP6` events and those aborts |
 | `net_relay_state()` | `{ connected, unreachable, flows, refused: [{ host, port, udp, status, reason }], forwards: [{ host_port, guest_port }] }`, or `null` with no relay set |
 
 #### Relay protocol
 
-A page that does not use `net_set_relay` can speak to the relay itself:
+A page that does not use `net_set_relay` can speak to the relay itself. When the relay has a token, add `token=TOKEN` to the query of each request but `GET /version`. A request without the right token gets `401 token required`, with the page's origin in `Access-Control-Allow-Origin`:
 
 | Request | Answer |
 |---------|--------|
-| WebSocket `GET /tcp?host=H&port=P` | Binary messages carry the bytes of one TCP flow to `H:P`. An empty message is a FIN from its sender, and the other side can still send. The relay closes with code 1000 after a FIN from each side. A close from the page with code 1000 ends the flow with a FIN to the host; a close with another code or no code resets the flow |
+| WebSocket `GET /tcp?host=H&port=P` | Binary messages carry the bytes of one TCP flow to `H:P`. An empty message is a FIN from its sender, and the other side can still send. The relay closes with code 1000 after a FIN from each side. A close from the page with code 1000 ends the flow with a FIN to the host; a close with another code or no code resets the flow. The relay closes with code 1008 when the flow passes `--max-flow-time` or its client's `--max-mib-per-hour`, or when a `--public` relay refuses its ClientHello. A message over 64 KiB closes the flow with code 1002 |
 | `…&credit=1` on `/tcp` or `/accept` | Flow control: the relay sends at most 256 KiB of host bytes that the page has not credited. The page credits bytes with a text message that holds their count in decimal, such as `65536`. Without `credit=1`, a text message closes the flow with code 1003 |
 | WebSocket `GET /udp?host=H&port=P` | Each binary message is one UDP datagram to or from `H:P`. The relay closes with code 1000 after the idle timeout |
-| `GET /tcp?host=H&port=P` or `GET /udp?host=H&port=P` (no upgrade) | `204` when the relay accepts the target, or the status and reason (`403 address not public`, `403 origin not allowed`, `429 too many flows`, …). A browser hides why a WebSocket failed, so a page asks here |
-| WebSocket `GET /listen` | The relay sends `[1][HPORT u16][FPORT u16]` (big-endian) for each forward, then `[2][id u32][FPORT u16]` for each connection to a forward port. A newer `/listen` takes the forwards, and the relay closes the older one with code 4000 |
-| WebSocket `GET /accept?id=N` | Carries connection N as `/tcp` carries a flow. The relay closes a connection that no page claims in 10 s |
-| `GET /version` | `{"name":"esp-emu-relay","version":"X.Y.Z"}` for any origin. The page asks after it connects and warns when the `MAJOR` is not the one it was built for |
-| `GET /dns?dns=Q` | `Q` is a DNS query in base64url, as RFC 8484 GET uses. The answer is an `application/dns-message` with the public IPv4 addresses (A). AAAA gets an empty answer; other types get NOTIMP |
+| `GET /tcp?host=H&port=P` or `GET /udp?host=H&port=P` (no upgrade) | `204` when the relay accepts the target, or the status and reason (`403 no public address`, `403 origin not allowed`, `429 byte budget used`, …). A browser hides why a WebSocket failed, so a page asks here |
+| WebSocket `GET /listen` | The relay sends `[3][session key, 16 bytes]` first, then `[1][HPORT u16][FPORT u16]` (big-endian) for each forward, then `[2][id u32][FPORT u16]` for each connection to a forward port. A newer `/listen` takes the forwards, and the relay closes the older one with code 4000. Without `--forward`, `/listen` and `/accept` get `404` |
+| WebSocket `GET /accept?id=N&session=K` | Carries connection N as `/tcp` carries a flow. K is the session key of the `/listen` that got connection N, in hex. The relay answers `404` for a wrong key or a page that another `/listen` replaced, and keeps the connection for the right page. It closes a connection that no page claims in 10 s |
+| `GET /version` | `{"name":"esp-emu-relay","version":"X.Y.Z","token":true}` for any origin, with or without a token. `token` is `false` when the relay has a token and the request does not carry it. The page asks before it connects, waits for a relay that does not answer yet, and warns when the `MAJOR` is not the one it was built for |
+| `GET /dns?dns=Q` | `Q` is a DNS query in base64url, as RFC 8484 GET uses. The answer is an `application/dns-message` with the public IPv4 addresses (A). A name with no public address, or one that does not resolve, gets an empty answer; with `--allow-private`, a failed lookup gets SERVFAIL. AAAA gets an empty answer; other types get NOTIMP |
 
 ### TAP proxy
 
 The bundled page has no TAP mode. A custom page can send the frames of `wifi_tx_drain()` to `ws-net-proxy` over a WebSocket and give each frame that it receives to `wifi_rx_push(frame)`, with the NAT off. The station is handed a frame only when it is addressed to its MAC or to a group; other unicast is dropped. The firmware then has a real Linux network interface: ICMP, inbound connections and mDNS work. The proxy and the TAP script are in this repository's `tools/`, not in a release, so run these steps from a checkout.
+
+The soft AP answers the firmware's DHCP and its ARP for the gateway itself. `wifi_set_host_link(true)` leaves both to the machine behind the frames, for one that runs its own DHCP server and owns the gateway address. It has no effect while the NAT is on.
 
 #### 1. Create TAP interface with NAT
 
@@ -310,7 +355,7 @@ A host that owns virtual time (a test bench with its own stimuli and device mode
 | `cycles()` | Emulated time in CPU-clock cycles: the clock the firmware's timers count, the same on single- and dual-core chips. |
 | `cycles_per_us()` | CPU-clock cycles per microsecond, to turn `cycles()` into time. It follows the clock the firmware sets. |
 
-After `run_until(n)`, `cycles()` has advanced by `n`, or by less when the run stopped early: a restart, a fault, a breakpoint instruction, or a virtual part that has not answered. Read `cycles()` after each call instead of adding `n`. One exception to the bound: while the ESP32-C6 LP core runs, it can be passed by up to 9 cycles, the rest of one LP-core instruction.
+After `run_until(n)`, `cycles()` has advanced by `n`, or by less when the run stopped early: a restart, a fault, or a virtual part that has not answered. A breakpoint instruction in the firmware does not stop it: the chip takes its breakpoint exception (RISC-V) or debug exception (Xtensa) and runs on. Read `cycles()` after each call instead of adding `n`. One exception to the bound: while the ESP32-C6 LP core runs, it can be passed by up to 9 cycles, the rest of one LP-core instruction.
 
 `cycles()` counts CPU-clock cycles at whatever clock the firmware runs, so convert a difference of two readings with the `cycles_per_us()` of that interval; dividing the total is only right while the firmware keeps one CPU frequency. It starts again from zero at a chip reset.
 
@@ -332,6 +377,18 @@ On ESP32-S3, P4 and S31 the page can be the sensor on the DVP camera receiver, a
 | `camera_frame_format()` | The last drained frame's `(width << 20) \| (height << 8) \| fps`, 0 before the first. A JPEG frame's width and height are 0 |
 | `camera_frame_fourcc()` | The last drained frame's fourcc, 0 before the first |
 
+## External RAM (PSRAM)
+
+The board's external RAM is fitted before the chip first runs, as
+`--psram-size` does on the command line ([PSRAM Size](CLI.md#psram-size) has
+the sizes each chip's device can name). An ESP32-S3 board with a 2 MB quad
+part is `set_psram_size(2 * 1024 * 1024)`.
+
+| Method | What it does |
+|---|---|
+| `set_psram_size(bytes)` | Fit a device of `bytes`, or none with 0: the device's answer to the driver's probe and the memory behind it change together. Throws on a size the chip's device cannot name, on a chip without external RAM, and once the chip has run |
+| `psram_size()` | The size fitted, in bytes: the chip's default until set, 0 with no device |
+
 ## SD card API
 
 On ESP32-P4 the MIPI CSI path has two calls, the command line's `--csi-sensor`
@@ -346,7 +403,8 @@ A page gives the firmware an SD card, and saves it back, with two calls.
 
 | Method | What it does |
 |---|---|
-| `sd_attach(image, options)` | Put in an SD card holding `image`, a `Uint8Array` of whole 512-byte blocks. `options` are the words of `--sd` after the file name: `""` for the SDMMC slot (ESP32-P4, S3, S31), `"cs=3"` for an SPI bus of any chip, and `ro`, `slot=N`, `cd=PIN`. Call it before `load_firmware`. Throws for an image under 512 KiB, on a chip with no SDMMC host when there is no `cs=`, and when a card is already in |
+| `sd_attach(image, options)` | Put in an SD card holding `image`, a `Uint8Array` of whole 512-byte blocks. `options` are the words of `--sd` after the file name: `""` for the SDMMC slot (ESP32-P4, S3, S31), `"cs=3"` for an SPI bus of any chip, and `ro`, `slot=N`, `cd=PIN`. Before `load_firmware` the firmware boots with the card in; later the card is put in while it runs. Throws for an image under 512 KiB, on a chip with no SDMMC host when there is no `cs=`, and when a card is already in |
+| `sd_eject()` | Take the card out while the firmware runs: the slot answers as an empty one. Throws with no card in. `sd_attach` then puts a card in again |
 | `sd_image()` | The card's image as the firmware left it, a `Uint8Array`, or `undefined` with no card |
 
 The card stays in through `restart()`. The firmware sees a card of the image's last whole 512 KiB, as with `--sd`.
@@ -381,12 +439,13 @@ Check `faulted()` after each run call, next to `needs_restart()`.
 - The fields must be set **before** clicking Load Firmware
 
 ### "Cannot reach the relay"
-- Start `esp-emu-relay` and keep its window open
-- Check that the URL in the **Network** panel is the URL that the relay printed
+- Start the relay with the command from the **Network** panel and keep its window open
+- Check that the URL in the **Network** panel has the address that the relay printed
 - From an HTTPS page, use `ws://127.0.0.1`, `ws://localhost` or a `wss://` URL
 
 ### "The relay refused HOST:PORT: REASON"
-- `address not public`: the host resolves to a loopback, private or reserved address, or it is the gateway address. Start the relay with `--allow-private` and `--allow-origin` (see [This computer and your network](#this-computer-and-your-network))
+- `no public address`: the host does not resolve, or it resolves only to a loopback, private or reserved address, or it is the gateway address. The relay gives one answer for both cases, so that a page cannot learn which private names exist; with `--allow-private`, a name that does not resolve gets `502 lookup failed`. Add `--allow-private` to the command from the **Network** panel (see [This computer and your network](#this-computer-and-your-network))
+- `token required`: the relay has another token than the page. Stop the relay and start it with the command from the **Network** panel
 - `host not allowed` or `port not allowed`: the relay runs with `--allow-host` or `--allow-port`, and the target is not on the list
 - `origin not allowed`: the relay runs with `--allow-origin`, and this page is not on the list
 

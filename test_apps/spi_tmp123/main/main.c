@@ -12,12 +12,15 @@
  * temperature in 13-bit two's complement at 0.0625 C a count, bit 2 reads 0
  * and bits 1..0 are not driven (SBOS273). SPI2 has it on MISO 2, SCLK 6 and
  * CS 7; SPI3, on the chips that have one, on MISO 4, SCLK 5 and CS 15.
+ * ESP32 keeps its flash on GPIO 6..11: there SPI2 is on MISO 2, SCLK 4 and
+ * CS 13 through the GPIO matrix, and SPI3 on its IO_MUX pads, MISO 19,
+ * SCLK 18 and CS 5.
  *
  * Per bus it reads the sensor three times: with spi_device_polling_transmit,
  * which spins on the transfer's completion, with spi_device_transmit, which
  * sleeps on the driver's semaphore until its interrupt, and with
  * spi_device_transmit again after reopening the bus with SPI_DMA_CH_AUTO, the
- * setup most drivers use, where the read lands in its buffer through the GDMA.
+ * setup most drivers use, where the read lands in its buffer through the DMA.
  * After `SPI_TMP123: done` it reads SPI2's sensor once a second, through DMA,
  * so a change made to the part shows in the output.
  */
@@ -33,9 +36,14 @@ static const struct {
     spi_host_device_t host;
     int miso, sclk, cs;
 } BUSES[] = {
+#if CONFIG_IDF_TARGET_ESP32
+    { SPI2_HOST, 2, 4, 13 },
+    { SPI3_HOST, 19, 18, 5 },
+#else
     { SPI2_HOST, 2, 6, 7 },
 #if SOC_SPI_PERIPH_NUM > 2
     { SPI3_HOST, 4, 5, 15 },
+#endif
 #endif
 };
 #define NUM_BUSES (sizeof BUSES / sizeof BUSES[0])

@@ -17,20 +17,20 @@ This page lists what works on each chip and what is not emulated yet. To install
 | Ethernet | ✅ | — | — | — | — | ✅ | — | ✅ |
 | **Buses and storage** | | | | | | | | |
 | UART · I2C · GPIO · timers · watchdogs | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| SPI master | ⏳ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| SPI master | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | USB Serial/JTAG | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | USB-OTG (device) | — | — | — | — | — | ✅ | ✅ | ✅ |
 | SD card (SDMMC host) | ✅ | — | — | — | — | ✅ | ✅ | ✅ |
 | External RAM (PSRAM) | ✅ | — | ✅ | — | — | ✅ | ✅ | ✅ |
 | **Timing and analog** | | | | | | | | |
-| LEDC (PWM) | ⏳ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| RMT | ⏳ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| PCNT | ⏳ | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| MCPWM | ⏳ | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| I2S | ⏳ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| ADC | ⏳ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| LEDC (PWM) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| RMT | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| PCNT | ✅ | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MCPWM | ✅ | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| I2S | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| ADC | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Event Task Matrix | — | — | ✅ | ✅ | ✅ | ✅ | — | ✅ |
-| TWAI (CAN) | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ |
+| TWAI (CAN) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Display and camera** | | | | | | | | |
 | Camera (DVP) | — | — | — | — | — | ✅ | ✅ | ✅ |
 | LCD (i80, RGB) | ⏳ | — | — | — | — | ✅ | ✅ | ✅ |
@@ -54,7 +54,7 @@ This page lists what works on each chip and what is not emulated yet. To install
 
 | Chip | CPU | Notes |
 |------|-----|-------|
-| ESP32 | Xtensa LX6, dual-core | Wi-Fi (2.4 GHz), Bluetooth LE with NimBLE, Ethernet, SD card, I2C, the SHA, AES and RSA accelerators, flash encryption, Secure Boot V2 and PSRAM work. LEDC, RMT, PCNT, I2S, MCPWM and the ADC are not emulated yet, and no device can be connected to its SPI master. |
+| ESP32 | Xtensa LX6, dual-core | Wi-Fi (2.4 GHz), Bluetooth LE with NimBLE or Bluedroid, Ethernet, SD card, I2C, the SHA, AES and RSA accelerators, flash encryption, Secure Boot V1 and V2, PSRAM, LEDC, RMT, PCNT, MCPWM, I2S, the SPI master, TWAI, one-shot ADC reads and timer wake-up from light and deep sleep work. The DAC, touch and the ULP coprocessor are not emulated yet. |
 | ESP32-C3 | RV32IMC, single-core | |
 | ESP32-C5 | RV32IMAC, single-core | Wi-Fi works on 2.4 GHz. The 5 GHz band and 802.15.4 are not emulated yet. |
 | ESP32-C6 | RV32IMAC, single-core, with an LP core | |
@@ -75,8 +75,8 @@ Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-I
 
 ## Wireless and networking
 
-- **Wi-Fi**: the firmware connects to an access point that is built into the emulator. The access point supports WPA2-PSK, WPA3-SAE (with PMF, H2E and transition mode) and WPA2/WPA3-Enterprise (it forwards 802.1X to a RADIUS server). It has a DHCP server and connects the firmware to your network. Wi-Fi CSI works through the standard `esp_wifi_set_csi` API on C3, C5, C6 and S3, with generated data or a recording (`--csi-replay`). See [NETWORKING.md](NETWORKING.md).
-- **Bluetooth LE**: the NimBLE host stack works on every chip with Bluetooth, and Bluedroid works on ESP32-S31. Rust firmware built with [esp-hal](https://github.com/esp-rs/esp-hal) and `esp-radio` works on ESP32-C3, C5, C6 and H2. The firmware talks to a [virtual controller](BLE.md#virtual-controllers) or to a [real Bluetooth adapter on Linux](BLE.md#physical-adapter-linux). See [BLE.md](BLE.md).
+- **Wi-Fi**: the firmware connects to an access point that is built into the emulator. The access point supports WPA2-PSK, WPA3-SAE (with PMF, H2E and transition mode) and WPA2/WPA3-Enterprise (it forwards 802.1X to a RADIUS server). It has a DHCP server and connects the firmware to your network. Wi-Fi CSI works through the standard `esp_wifi_set_csi` API on ESP32, C3, C5, C6 and S3, with generated data or a recording (`--csi-replay`). See [NETWORKING.md](NETWORKING.md).
+- **Bluetooth LE**: the NimBLE host stack works on every chip with Bluetooth, and Bluedroid works on ESP32, ESP32-C3, ESP32-S3 and ESP32-S31. Rust firmware built with [esp-hal](https://github.com/esp-rs/esp-hal) and `esp-radio` works on ESP32-C3, C5, C6 and H2. The firmware talks to a [virtual controller](BLE.md#virtual-controllers) or to a [real Bluetooth adapter on Linux](BLE.md#physical-adapter-linux). See [BLE.md](BLE.md).
 - **Thread / 802.15.4**: the OpenThread `ot_cli` and `ot_br` examples run on ESP32-C6 and ESP32-H2. One emulator forms a Thread network on its own, and two emulators on the same computer join one Thread network. See [THREAD.md](THREAD.md).
 - **Ethernet**: the built-in Ethernet MAC works on ESP32, ESP32-P4 and ESP32-S31. Firmware built for QEMU with `CONFIG_ETH_USE_OPENETH` also works.
 - **Connection to your network**: user-mode networking needs no setup and works on any operating system. It includes NAT, DHCP, DNS, mDNS, IPv6, port forwarding (`hostfwd`) and ping. On Linux you can use a TAP interface instead, and on macOS vmnet. `net=CIDR` selects the subnet. See [NETWORKING.md](NETWORKING.md).
@@ -85,17 +85,18 @@ Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-I
 
 ## Peripherals
 
-- **UART**: all ports work. UART0 is the console. UART1 and higher send data at the baud rate the firmware sets, and support software and hardware flow control and automatic baud rate detection. `--uart-tcp` and `--uart1-tcp` connect a port to a TCP socket.
+- **UART**: all ports work. UART0 is the console. UART1 and higher send data at the baud rate the firmware sets, and support software and hardware flow control and automatic baud rate detection. The RX FIFO full interrupt waits for its threshold and the RX timeout interrupt fires after the idle time the firmware sets (not on ESP32). `--uart-tcp` and `--uart1-tcp` connect a port to a TCP socket; bytes from the socket, or from a co-simulated part, arrive at the baud rate.
 - **USB Serial/JTAG**: works on every chip that has it, both as a console and as a port for flashing.
 - **USB-OTG** on S3 (full speed), P4 (high speed and full speed) and S31 (high speed): the chip works as a USB device, with buffer DMA or in slave (FIFO) mode. A virtual USB host inside the emulator detects the device. A TinyUSB CDC-ACM port can be the console, with `esp_tinyusb` or in an Arduino sketch. For mass-storage and HID devices, a program connected with `--cosim-tcp` can act as the host (`tools/cosim-tcp.py PORT usb-host`).
-- **SD card**: `--sd FILE` puts a card image in the SDMMC host of ESP32, P4, S3 or S31, and the standard `esp_vfs_fat_sdmmc_mount` mounts it. `--sd FILE,cs=PIN` connects the card to an SPI bus instead, for `esp_vfs_fat_sdspi_mount`. This does not work on ESP32 yet. Without a card, commands time out, as they do with an empty slot.
+- **SD card**: `--sd FILE` puts a card image in the SDMMC host of ESP32, P4, S3 or S31, and the standard `esp_vfs_fat_sdmmc_mount` mounts it. `--sd FILE,cs=PIN` connects the card to an SPI bus instead, for `esp_vfs_fat_sdspi_mount`. Without a card, commands time out, as they do with an empty slot.
 - **Basic blocks**: GPIO and IO_MUX, the system timer, the timer groups and their watchdogs, the RTC watchdog, the interrupt controllers, eFuse, SPI flash and GDMA.
-- **SPI**: the chip can be an SPI master. It can also be an SPI slave of a master connected with `--cosim-tcp`. The standard `spi_master` and `spi_slave` drivers work.
+- **SPI**: the chip can be an SPI master. It can also be an SPI slave of a master connected with `--cosim-tcp` (not on ESP32). The standard `spi_master` and `spi_slave` drivers work.
 - **I2C**: the chip is an I2C master. An EEPROM at address 0x50 is always present on the bus, and `--i2c-dev` adds simple register-based devices.
+- **TWAI (CAN)**: works on every chip with the standard `esp_twai` driver, classic frames everywhere and CAN FD on C5 and S31. A controller alone on its bus hears itself and gets no acknowledge, as on a board with nothing connected: use self-test mode, or wire the receive pin to the transmit pin as the IDF tests do. Error counters, error passive, bus-off and bus-off recovery behave as on the chip. A program connected with `--cosim-tcp` or a virtual part is the rest of the bus: `tools/cosim-tcp.py PORT twai` prints and sends frames and can bridge to a Linux SocketCAN interface. The transmit pin carries the bits of each frame, so a logic analyzer part or a UART measuring the bit rate sees them.
 - **I2S**: standard, TDM and PDM modes work at the sample rate the firmware sets. Transmit can be looped back to receive, and audio can be recorded to or played from WAV files (`--i2s-wav`, `--i2s-wav-in`).
 - **RMT, LEDC, PCNT and MCPWM**: these work, and their output signals have the correct timing.
-- **ADC**: one-shot and continuous modes work on C3, C5, C6, H2, P4, S3 and S31. A reading gives the voltage that a virtual part applies to the pin. If no part is connected, it gives the level of the pin's pull-up or pull-down resistor. Calibrated readings return the applied voltage.
-- **Event Task Matrix** on C5, C6, H2, P4 and S31: these events work: GPTimer alarms, MCPWM timer and comparator events, DMA end-of-frame events and GPIO edges. These tasks work: GPIO set, clear and toggle, and the GPTimer tasks. Other events and tasks are not emulated yet.
+- **ADC**: one-shot and continuous modes work on C3, C5, C6, H2, P4, S3 and S31. On ESP32, one-shot reads work. A reading gives the voltage that a virtual part applies to the pin. If no part is connected, it gives the level of the pin's pull-up or pull-down resistor. Calibrated readings return the applied voltage.
+- **Event Task Matrix** on C5, C6, H2, P4 and S31: these events work: GPTimer alarms, MCPWM timer and comparator events, the DMA channels' end-of-frame and receive-done events, and GPIO edges. These tasks work: GPIO set, clear and toggle, the GPTimer tasks, the MCPWM timer sync, trip, capture and generator-stop tasks, and on S31 the ADC sample and stop tasks. A task runs at the time of its event. Other events and tasks are not emulated yet; the emulator logs a warning when the firmware enables a channel on one.
 - **Camera (DVP)** on S3, P4 and S31: the standard `esp_driver_cam` driver receives frames from a virtual camera part, from a program connected with `--cosim-tcp`, or from files (`--camera-frames`).
 - **LCD (i80 and RGB)** on S3, P4 and S31: `esp_lcd` works, and transfers take the time that the pixel clock set by the firmware requires.
 - **MIPI DSI** on P4: `esp_lcd` starts a DPI panel and refreshes it. A program connected with `--cosim-tcp` receives the panel commands and the frames, and `tools/cosim-tcp.py PORT dsi-view` displays them.
@@ -116,6 +117,7 @@ Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-I
 - **LP core on ESP32-C6**: ESP-IDF `ulp_lp_core` firmware runs on the low-power core, next to the main core. The main core or the LP timer can start it. Both cores share the LP memory, and `lp_core_printf` prints on the console.
 - **Sleep on ESP32-C6**: deep sleep and light sleep work. The RTC timer and the LP core can wake the chip. The LP core keeps running while the main core sleeps. LP IO, LP I2C, and wake-up from GPIO or UART are not emulated yet.
 - **Sleep on ESP32-C3**: deep sleep and light sleep work. The RTC timer and GPIO levels can wake the chip (`esp_deep_sleep_enable_gpio_wakeup`, `gpio_wakeup_enable`).
+- **Sleep on ESP32**: deep sleep and light sleep work. The RTC timer wakes the chip, and in light sleep also a GPIO armed with `gpio_wakeup_enable`. Wake-up by EXT0, EXT1, touch, the ULP or UART is not emulated yet.
 
 ## Tools and debugging
 

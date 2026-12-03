@@ -153,6 +153,11 @@ bool test_i2c(void);
 #if SOC_I2S_SUPPORTED
 bool test_i2s(void);
 #endif
+/* The node API of esp_driver_twai, where the IDF release has it. */
+#define EMU_TEST_TWAI (SOC_TWAI_SUPPORTED && __has_include("esp_twai_onchip.h"))
+#if EMU_TEST_TWAI
+bool test_twai(void);
+#endif
 
 /* --- test_timer.c --- */
 bool test_esp_timer(void);

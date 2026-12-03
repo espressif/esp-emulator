@@ -43,7 +43,7 @@ FORCE=false
 NAME="esp-emu"
 # The relay release --relay installs, the version in esp-emu-relay/Cargo.toml
 # (the emulator's release tooling checks the two agree). --version picks another.
-RELAY_VERSION="1.0.0"
+RELAY_VERSION="2.0.0"
 QUIET=false
 
 usage() {
@@ -285,7 +285,7 @@ if [ "$QUIET" != true ]; then
             ;;
     esac
     if [ "$NAME" = esp-emu-relay ]; then
-        printf 'Run: %b%s/esp-emu-relay%b, then connect from the Network panel of the browser emulator\n' "$_bld" "$BIN_DIR" "$_rst"
+        printf 'Start it with the command in the Network panel of the browser emulator: %besp-emu-relay --token ...%b\n' "$_bld" "$_rst"
     else
         printf 'Run: %b%s/esp-emu --help%b\n' "$_bld" "$BIN_DIR" "$_rst"
     fi

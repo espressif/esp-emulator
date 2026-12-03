@@ -4,7 +4,7 @@ The changes in each release of `esp-emu-relay`. The relay has its own version,
 apart from the emulator's: the first number changes when an emulator page that
 was built for the older relay cannot use the new one.
 
-## [2.0.0] - 2026-12-01
+## [2.0.0] - 2026-12-03
 
 The relay now has a token, so that only your emulator page can use it. This release also adds a configuration file, limits for each client, and a `--public` mode for a relay that serves many users.
 
@@ -36,6 +36,7 @@ Run `esp-emu-relay --help` for the full list of options.
 - **Public IPv6 addresses on your own network**: a page could reach this computer and other devices on your network through their public IPv6 addresses. Now the relay refuses the public networks that this computer is on. `--allow-private` allows them again.
 - **Port forwards**: an allowed page could take a connection that the relay forwarded for another page. Now only the page that listens for the forwards can take it.
 - **Private host names**: the relay gave one answer for a host name that does not exist and another for a name with a private address. A page could use this to learn which names exist on your network. Now both get the same answer.
+- **The URL printed with `--bind 0.0.0.0`**: the relay printed `ws://0.0.0.0:PORT`, and no page can connect to that address. It now prints `ws://HOST:PORT` and says that `HOST` is this computer's address.
 - **Connections that never ended**: with `--tls-cert`, a client that sent more data after it closed its TLS session kept one relay thread busy forever. Also, a client or a host that stopped reading could keep a connection open past its limits. Both now end.
 
 ## [1.0.0] - 2026-11-07

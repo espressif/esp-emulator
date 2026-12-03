@@ -50,6 +50,7 @@ pub use proto::{
     GpioClaim, GpioDrive, GpioEdges, I2cClaim, I2cTransaction, I2sClaim, I2sFormat, I2sIn, I2sOut, PartConfig,
     PartState, PulseDrive, PwmState, Register, SpiClaim, SpiTransfer, UartClaim, UartRx, UartTx, VideoFormat,
 };
+pub use proto::{CanFrame, TwaiBus, TwaiClaim, TwaiRx, TwaiTx};
 
 /// What a part's `lib.rs` needs.
 pub mod prelude {
@@ -58,6 +59,8 @@ pub mod prelude {
         GpioDrive, I2cClaim, I2cTransaction, I2sClaim, I2sFormat, PartConfig, PwmState, Register, SpiClaim,
         SpiTransfer, UartClaim, VideoFormat,
     };
+    pub use crate::proto::{CanFrame, TwaiBus};
+    pub use crate::{can_bus, can_send};
     pub use crate::{
         analog, audio, camera, csi, drive, drive_en, drives, dvp, en, hold, i2s, play, reads_edges, reads_pwm,
         samples, serial, set_value, transmit, watches, wave, Device, State,
@@ -101,6 +104,16 @@ pub fn reads_edges(pins: u64) -> Claim {
 /// claim and says so.
 pub fn serial(tx: Option<u32>, rx: Option<u32>) -> Claim {
     Claim { what: Some(claim::What::Uart(UartClaim { tx_pin: rx, rx_pin: tx })) }
+}
+
+/// The claim to be the rest of the CAN bus behind the transceiver whose TXD
+/// the board wired to pad `txd` and whose RXD to `rxd`: the pads a TWAI
+/// controller transmits and receives on. A transceiver's pins are named as
+/// the controller's are, so nothing is swapped. `rxd` is the one the bus is
+/// found by; left unconnected, the emulator refuses the claim and says so.
+/// The part acknowledges the controller's frames.
+pub fn can_bus(txd: Option<u32>, rxd: Option<u32>) -> Claim {
+    Claim { what: Some(claim::What::Twai(TwaiClaim { tx_pin: txd, rx_pin: rxd, silent: false })) }
 }
 
 /// The claim to put a voltage on analog pad `pin`: the emulator refuses a pad
@@ -223,6 +236,16 @@ pub trait Device: Default {
     /// one. Nothing waits on an answer; the device answers, if it does, from
     /// [`poll`](Self::poll) with [`transmit`].
     fn on_uart(&mut self, _data: &[u8]) {}
+
+    /// How the controller stands on the CAN bus the part claimed: whether it
+    /// is on the bus, and its bit rates. Told at the claim and at every
+    /// change. A frame sent while it is off the bus reaches nobody.
+    fn on_can_bus(&mut self, _bus: &TwaiBus) {}
+
+    /// A frame the chip's controller put on the CAN bus the part claimed,
+    /// whole, at the end of its EOF (`at_ns`). The part answers, if it does,
+    /// from [`poll`](Self::poll) with [`can_send`].
+    fn on_can_frame(&mut self, _frame: &CanFrame, _at_ns: u64) {}
 
     /// The waveform on a pin the part reads as PWM, when it changes: period
     /// and high time in nanoseconds. A period of 0 is no waveform, and the
@@ -396,6 +419,15 @@ pub fn hold(pin: u32, millivolts: u32, at_ns: u64) -> EmulatorMessage {
 pub fn wave(pin: u32, period_ns: u64, millivolts: Vec<u32>, at_ns: u64) -> EmulatorMessage {
     let w = AnalogWave { pin, period_ns, millivolts };
     EmulatorMessage { sim_time_ns: at_ns, payload: Some(Payload::AnalogWave(w)) }
+}
+
+/// A frame the part puts on its CAN bus as another node of it, its start of
+/// frame at `at_ns`, as [`Device::poll`] returns it. On a busy bus it waits
+/// its turn, and arbitrates by identifier against a frame of the chip's
+/// that starts with it.
+pub fn can_send(frame: CanFrame, at_ns: u64) -> EmulatorMessage {
+    let rx = TwaiRx { frame: Some(frame), error: false, rx_pin: None };
+    EmulatorMessage { sim_time_ns: at_ns, payload: Some(Payload::TwaiRx(rx)) }
 }
 
 /// What the device transmits on its serial line, `data`, at `at_ns`, as
@@ -1025,6 +1057,12 @@ impl<D: Device, const N: usize> Part<D, N> {
             Some(Payload::I2sOut(o)) => self.device.on_i2s_out(&o.pcm, msg.sim_time_ns),
             Some(Payload::DvpFormat(f)) => self.device.on_dvp_format(&f, msg.sim_time_ns),
             Some(Payload::CsiFormat(f)) => self.device.on_csi_format(&f, msg.sim_time_ns),
+            Some(Payload::TwaiBus(bus)) => self.device.on_can_bus(&bus),
+            Some(Payload::TwaiTx(tx)) => {
+                if let Some(frame) = tx.frame.as_ref() {
+                    self.device.on_can_frame(frame, msg.sim_time_ns)
+                }
+            }
             _ => {}
         }
     }

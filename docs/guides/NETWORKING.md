@@ -46,7 +46,7 @@ honours the driver's CSI enable bit and places a CSI block in each received fram
 buffer exactly where the driver looks for it, so `wifi_csi_info_t` arrives with
 `buf`, `len`, `rx_ctrl` (RSSI, noise floor, `sig_len`, channel, timestamp), the
 source and destination MAC and the frame header and payload pointers filled in by
-the stock driver. Supported on ESP32-C3, ESP32-S3, ESP32-C6 and ESP32-C5. Not on
+the stock driver. Supported on ESP32, ESP32-C3, ESP32-S3, ESP32-C6 and ESP32-C5. Not on
 ESP32-S31 yet: its callback is never called. Firmware that leaves CSI off
 receives exactly the frames it received before.
 

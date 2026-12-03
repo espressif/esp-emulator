@@ -34,7 +34,7 @@ $Target = 'x86_64-pc-windows-gnu'
 # The relay release this installs, the version in esp-emu-relay/Cargo.toml (the
 # emulator's release tooling checks the two agree). /releases/latest is the
 # emulator's, so no lookup.
-$RelayVersion = '1.0.0'
+$RelayVersion = '2.0.0'
 if (-not $Version) { $Version = $RelayVersion }
 
 $Name = "esp-emu-relay-$Version-$Target"
@@ -91,4 +91,4 @@ if (-not $NoPath) {
     }
 }
 Write-Host ''
-Write-Host 'Run: esp-emu-relay, then connect from the Network panel of the browser emulator'
+Write-Host 'Start it with the command in the Network panel of the browser emulator: esp-emu-relay --token ...'

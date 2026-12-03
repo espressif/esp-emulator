@@ -15,7 +15,7 @@ This downloads the latest version to `$HOME/.local/bin/esp-emu`. If `~/.local/bi
 To install a specific version:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh | sh -s -- --version 1.3.0
+curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh | sh -s -- --version 1.4.0
 ```
 
 The installer has more options: `--check` (print the latest version and install nothing), `--bin-dir DIR`, `--force` and `--quiet`. `--help` lists all of them:
@@ -114,7 +114,7 @@ The [`tools/`](../../tools) folder contains scripts that work with the emulator:
 | Tool | What it does |
 |------|--------------|
 | `setup-tap.sh` | creates the `tap0` device for TAP networking on Linux |
-| `cosim-tcp.py PORT DEVICE` | device models over `--cosim-tcp`: a button, a display viewer, an I2C board, I2S audio, a camera, an SPI master, a voltage source on an ADC pad, a USB host, a clock holder. Run it with no arguments to list them |
+| `cosim-tcp.py PORT DEVICE` | device models over `--cosim-tcp`: a button, a display viewer, an I2C board, I2S audio, a camera, an SPI master, a CAN bus, a voltage source on an ADC pad, a USB host, a clock holder. Run it with no arguments to list them |
 | `renode/` | a bridge that makes the chip an SPI slave of a machine in Renode |
 | `bumble_test.py` | a virtual BLE controller (Google Bumble) over TCP |
 | `bumble_classic_peer.py` | a virtual controller and a Classic Bluetooth peer for ESP32-S31 Bluedroid examples |

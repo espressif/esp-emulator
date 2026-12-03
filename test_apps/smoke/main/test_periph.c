@@ -11,6 +11,10 @@
 #if SOC_PCNT_SUPPORTED
 #include "driver/pulse_cnt.h"
 #endif
+#if EMU_TEST_TWAI
+#include "esp_twai.h"
+#include "esp_twai_onchip.h"
+#endif
 #if EMU_TEST_ETM
 #include "driver/gptimer.h"
 #include "driver/gptimer_etm.h"
@@ -604,9 +608,14 @@ fail:
 /* I2S0 in standard mode, 16 kHz stereo 16-bit, the data output and input on
  * one pad so the receiver hears the transmitter. Moves half a second of a
  * ramp through the stock driver and checks three things: every write and
- * read completes (the GDMA rings move), the ramp comes back unbroken, and
+ * read completes (the DMA rings move), the ramp comes back unbroken, and
  * the half second took about half a second (the clock the driver programmed
  * paces the stream). */
+#if CONFIG_IDF_TARGET_ESP32
+#define I2S_DATA_PAD 18 /* GPIO 6 is the flash clock on this chip. */
+#else
+#define I2S_DATA_PAD 6
+#endif
 bool test_i2s(void)
 {
     const char *TN = "i2s";
@@ -625,7 +634,7 @@ bool test_i2s(void)
     i2s_std_config_t std_cfg = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(16000),
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
-        .gpio_cfg = { .mclk = I2S_GPIO_UNUSED, .bclk = 4, .ws = 5, .dout = 6, .din = 6 },
+        .gpio_cfg = { .mclk = I2S_GPIO_UNUSED, .bclk = 4, .ws = 5, .dout = I2S_DATA_PAD, .din = I2S_DATA_PAD },
     };
     if ((err = i2s_channel_init_std_mode(tx, &std_cfg)) != ESP_OK ||
         (err = i2s_channel_init_std_mode(rx, &std_cfg)) != ESP_OK ||
@@ -743,3 +752,139 @@ bool test_spi_iomux(void)
     return true;
 }
 #endif /* SOC_GPSPI_SUPPORTED */
+
+/* --------------- TWAI, one node looped back on a pad --------------- */
+
+#if EMU_TEST_TWAI
+/* The transmit output and the receive input on one pad, as IDF's own tests
+ * wire a node with no transceiver. In self-test mode with loopback the node
+ * receives each frame it sends: a base, an extended and a remote frame come
+ * back as sent. Without self-test nobody acknowledges, so one more frame
+ * ends in an ACK error and a transmit error count of 8. */
+#define TWAI_TEST_GPIO 4
+
+typedef struct {
+    twai_frame_t frame;
+    uint8_t data[TWAI_FRAME_MAX_LEN];
+    volatile int received;
+    volatile int errors;
+    volatile uint32_t error_flags;
+} twai_test_ctx_t;
+
+static bool IRAM_ATTR twai_test_on_rx(twai_node_handle_t node, const twai_rx_done_event_data_t *edata, void *user)
+{
+    twai_test_ctx_t *ctx = user;
+    ctx->frame.buffer = ctx->data;
+    ctx->frame.buffer_len = sizeof(ctx->data);
+    if (twai_node_receive_from_isr(node, &ctx->frame) == ESP_OK) {
+        ctx->received++;
+    }
+    return false;
+}
+
+static bool IRAM_ATTR twai_test_on_error(twai_node_handle_t node, const twai_error_event_data_t *edata, void *user)
+{
+    twai_test_ctx_t *ctx = user;
+    ctx->errors++;
+    ctx->error_flags |= edata->err_flags.val;
+    return false;
+}
+
+static twai_node_handle_t twai_test_node(bool self_test, twai_test_ctx_t *ctx)
+{
+    twai_node_handle_t node = NULL;
+    twai_onchip_node_config_t cfg = {
+        .io_cfg = { .tx = TWAI_TEST_GPIO, .rx = TWAI_TEST_GPIO, .quanta_clk_out = -1, .bus_off_indicator = -1 },
+        .bit_timing = { .bitrate = 500000 },
+        .tx_queue_depth = 4,
+        .flags = { .enable_self_test = self_test, .enable_loopback = true },
+    };
+    twai_event_callbacks_t cbs = { .on_rx_done = twai_test_on_rx, .on_error = twai_test_on_error };
+    if (twai_new_node_onchip(&cfg, &node) != ESP_OK) {
+        return NULL;
+    }
+    if (twai_node_register_event_callbacks(node, &cbs, ctx) != ESP_OK || twai_node_enable(node) != ESP_OK) {
+        twai_node_delete(node);
+        return NULL;
+    }
+    return node;
+}
+
+bool test_twai(void)
+{
+    const char *TN = "twai";
+    static twai_test_ctx_t ctx;
+    static const uint8_t payload[8] = { 0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x23, 0x45, 0x67 };
+    static const struct { uint32_t id; bool ext, rtr; uint8_t len; } sent[] = {
+        { 0x123, false, false, 8 },
+        { 0x12345678, true, false, 3 },
+        { 0x7FF, false, true, 0 },
+    };
+    bool ok = false;
+    esp_err_t err;
+    memset(&ctx, 0, sizeof(ctx));
+
+    twai_node_handle_t node = twai_test_node(true, &ctx);
+    if (!node) {
+        FAIL_MSG(TN, "node bring-up");
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(sent) / sizeof(sent[0]); i++) {
+        twai_frame_t tx = {
+            .header = { .id = sent[i].id, .ide = sent[i].ext, .rtr = sent[i].rtr },
+            .buffer = (uint8_t *)payload,
+            .buffer_len = sent[i].len,
+        };
+        ctx.received = 0;
+        memset(ctx.data, 0, sizeof(ctx.data));
+        if ((err = twai_node_transmit(node, &tx, 500)) != ESP_OK ||
+            (err = twai_node_transmit_wait_all_done(node, 500)) != ESP_OK) {
+            FAIL_MSG(TN, "frame %u: %s", (unsigned)i, esp_err_to_name(err));
+            goto out;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+        const twai_frame_header_t *h = &ctx.frame.header;
+        if (ctx.received != 1 || h->id != sent[i].id || h->ide != sent[i].ext || h->rtr != sent[i].rtr ||
+            memcmp(ctx.data, payload, sent[i].len) != 0) {
+            FAIL_MSG(TN, "frame %u came back as id 0x%" PRIx32 " ext %d rtr %d (%d received)", (unsigned)i,
+                     (uint32_t)h->id, h->ide, h->rtr, ctx.received);
+            goto out;
+        }
+    }
+    twai_node_status_t status = { 0 };
+    twai_node_get_info(node, &status, NULL);
+    if (ctx.errors != 0 || status.tx_error_count != 0 || status.rx_error_count != 0) {
+        FAIL_MSG(TN, "%d errors in loopback, TEC %u REC %u", ctx.errors, status.tx_error_count, status.rx_error_count);
+        goto out;
+    }
+    twai_node_disable(node);
+    twai_node_delete(node);
+
+    /* Alone on the bus, with an acknowledge required. */
+    node = twai_test_node(false, &ctx);
+    if (!node) {
+        FAIL_MSG(TN, "second node bring-up");
+        return false;
+    }
+    twai_frame_t tx = { .header = { .id = 0x55 }, .buffer = (uint8_t *)payload, .buffer_len = 2 };
+    ctx.received = 0;
+    if ((err = twai_node_transmit(node, &tx, 500)) != ESP_OK) {
+        FAIL_MSG(TN, "unacknowledged frame: %s", esp_err_to_name(err));
+        goto out;
+    }
+    twai_node_transmit_wait_all_done(node, 500);
+    vTaskDelay(pdMS_TO_TICKS(10));
+    twai_node_get_info(node, &status, NULL);
+    twai_error_flags_t flags = { .val = ctx.error_flags };
+    if (ctx.errors != 1 || !flags.ack_err || status.tx_error_count != 8 || ctx.received != 0) {
+        FAIL_MSG(TN, "no ACK: %d errors, flags 0x%" PRIx32 ", TEC %u, %d received", ctx.errors, ctx.error_flags,
+                 status.tx_error_count, ctx.received);
+        goto out;
+    }
+    ok = true;
+out:
+    twai_node_disable(node);
+    twai_node_delete(node);
+    return ok;
+}
+#endif /* EMU_TEST_TWAI */

@@ -38,6 +38,7 @@ an IR remote.
 | TMP123 | a temperature sensor on SPI | [part](../../examples/parts/tmp123), [board](../../examples/boards/thermometer/README.md) |
 | 93C46 EEPROM | an SPI EEPROM whose chip select the firmware drives as a GPIO | [part](../../examples/parts/eeprom93c46), [board](../../examples/boards/eeprom/README.md) |
 | MH-Z19B | a CO₂ sensor on a UART | [part](../../examples/parts/mhz19b), [board](../../examples/boards/co2/README.md) |
+| OBD-II | a car's engine controller on a CAN bus, answering a scan tool | [part](../../examples/parts/obd2), [board](../../examples/boards/obd2/README.md) |
 | KY-040 | a rotary encoder with a push switch, counted by the chip's PCNT | [part](../../examples/parts/ky040), [board](../../examples/boards/encoder/README.md) |
 | SG90 | a hobby servo read as PWM, from LEDC or MCPWM | [part](../../examples/parts/sg90), [board](../../examples/boards/servo/README.md) |
 | Potentiometer | a knob's wiper on an ADC pad | [part](../../examples/parts/potentiometer), [board](../../examples/boards/analog/README.md) |
@@ -275,8 +276,8 @@ The log then says `is the serial device on GPIO 4/5 (TX/RX from the chip's
 end)`: the claim names the pads the way the chip sees them.
 
 The part gets every byte the firmware transmits on that UART, in pieces of up
-to 128 bytes, and what it sends back lands in the UART's receive FIFO, 128
-bytes at a time, paced by the baud rate the firmware set. Nothing waits: the
+to 128 bytes, and what it sends back enters the UART's receive FIFO one byte per
+byte time, at the baud rate the firmware set. Nothing waits: the
 firmware is never stopped for the part, and a part that does not answer is a
 device that says nothing, which the firmware sees as its own read timeout.
 
@@ -344,7 +345,8 @@ sampled at a fixed rate goes as `AnalogWave` pieces, one voltage a period
 the voltage held at its own moment, in continuous mode too: a voltage that
 changes during a DMA frame changes inside it. `tools/cosim-tcp.py PORT adc
 --pin N --sine OFFSET:AMPLITUDE:HZ` plays a sine, a square or a constant onto
-a pad over `--cosim-tcp`.
+a pad over `--cosim-tcp`. Add `+ clock --quantum-ms 1` on the same connection, so
+that the chip does not run ahead of the voltages the device sends.
 
 What an analog part cannot do yet:
 
@@ -356,10 +358,15 @@ What an analog part cannot do yet:
 - **A slope.** A voltage holds until the next one. A ramp or a ripple goes
   as `AnalogWave`, sampled by the part at the rate it chooses; nothing
   interpolates between two voltages.
-- **Starting a conversion from another block.** The controller's ETM trigger
-  and its ETM events are not modelled, nor are its IIR filters and threshold
-  monitors (their registers are stored), its free-running mode (run as
-  timer-triggered, said once) and the S31's start delay of about 10 us.
+- **Starting a conversion from another block.** On the S31 a unit in ETM
+  trigger mode converts when the ETM runs `ADC_TASK_SAMPLE1/2`: the first
+  sample after the FSM's waits (`ADC_FSM_WAIT_REG`, about 10 us at reset),
+  then with `sarN_continue_mode_en` one every 24 controller clocks until
+  `ADC_TASK_STOP1/2`, each reading its pad at its own instant. The other
+  chips' ADC tasks do nothing, and no chip raises the ADC's ETM events.
+- **Not modelled in the controller:** its IIR filters and threshold monitors
+  (their registers are stored), and under the sample timer the S31's
+  free-running mode (run as timer-triggered, said once) and start delay.
 - **Two units at once on the S31** convert on every trigger, each a word, so
   a stream with both units carries twice the conversions a second the
   driver's `sample_freq_hz` names.
@@ -501,6 +508,8 @@ channel itself. The `part` commands are:
 | Command | What it does |
 |---|---|
 | `part list` | names every part on the board: `ok button sensor` |
+| `part NAME add MODULE [PIN=GPIO ...] [addr=N]` | plugs a part in while the firmware runs, as a board file's entry places it at start: `part sensor add sht31.wasm SCL=6 SDA=5`. `MODULE` is a path with no spaces, relative to the board file's directory; an absolute path is taken as it is. `PIN=EN` wires a pin to the chip's EN, and `addr=0x45` is the entry's `addr`. A part the chip refuses (a name or a pad already taken, a pad it does not have) answers `err: ...` and leaves the board as it was |
+| `part NAME remove` | takes a part off the board: a line it drove is let go and rests on its pull, a voltage it held on an analog pad is gone, and an I2C address or chip select it answered has nobody on it. The same name can be plugged in again; a `--part-wav` recording or `--part-wav-in` feed of the part ends when it is taken out |
 | `part NAME input KIND` | an interaction, such as `press` or `warmer`. The part defines the names. Answers `ok` even for a name the part does not have, which it ignores |
 | `part NAME input KIND after MS` | the same, MS milliseconds of emulated time from now |
 | `part NAME input KIND at MS` | the same, at emulated time MS |
@@ -569,6 +578,9 @@ The kinds you will see:
 | `BusReply` | the part's answer. An SPI write has no answer |
 | `UartTx` | bytes the firmware transmitted on a part's UART (`port`, `data`), up to 128 a message |
 | `UartRx` | bytes a serial part sent the firmware |
+| `TwaiBus` | how a TWAI controller stands on the CAN bus a part claimed (`online`, `listen_only`, `bitrate`, `data_bitrate`), when it changes |
+| `TwaiTx` | a frame the controller put on a part's CAN bus (`frame`, `acked`), stamped with the end of its EOF |
+| `TwaiRx` | a frame a part sent on its CAN bus (`frame`; `error` for one destroyed on the bus) |
 | `PwmState` | the waveform on a pin a part reads as PWM (`pin`, `period_ns`, `high_ns`), when it changes |
 | `AnalogDrive` | the voltage an analog part holds on a pad (`pin`, `millivolts`) |
 | `AnalogWave` | voltages an analog part sends ahead, one every `period_ns` from the message's time (`pin`, `period_ns`, `millivolts`) |

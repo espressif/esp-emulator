@@ -10,10 +10,11 @@
  * voltage on the pad (a potentiometer's wiper, a thermistor divider's
  * output), and nothing here knows it is virtual.
  *
- * The pad is GPIO 3, GPIO 43 on the S31 (ADC1 channel 1, a P input) and
- * GPIO 20 on the P4 (ADC1 channel 4), read at 12 dB, at 0 dB on the S31, the
- * one range it has. The millivolts come from
- * the chip's calibration scheme (curve fitting, line fitting on the S31);
+ * The pad is GPIO 3, GPIO 43 on the S31 (ADC1 channel 1, a P input), GPIO 20
+ * on the P4 (ADC1 channel 4) and GPIO 34 on the ESP32 (ADC1 channel 6), read
+ * at 12 dB, at 0 dB on the S31, the one range it has. The millivolts come
+ * from the chip's calibration scheme (curve fitting, line fitting on the
+ * S31 and the ESP32);
  * where the eFuse carries no calibration the line says `mv=-`.
  *
  * It reads the pad three times, prints `ADC_ONESHOT: done`, then reads it
@@ -33,6 +34,9 @@
 #define ATTEN ADC_ATTEN_DB_0
 #elif CONFIG_IDF_TARGET_ESP32P4
 #define PAD 20
+#define ATTEN ADC_ATTEN_DB_12
+#elif CONFIG_IDF_TARGET_ESP32
+#define PAD 34
 #define ATTEN ADC_ATTEN_DB_12
 #else
 #define PAD 3

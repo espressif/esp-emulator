@@ -59,9 +59,13 @@ value, or `err: ...`). An empty line gets no reply.
 | `write-region OFFSET FILE` | as `esptool write-flash`, reading the data from a path |
 | `read-region OFFSET LENGTH FILE` | as `esptool read-flash`, writing the data to a path |
 | `efuse-load FILE` | reads a QEMU-compatible eFuse image into the running machine and resets it, so bits a download-mode instance burned take effect without restarting the process |
+| `sd eject [slot\|cs]` | takes the SD card out: the slot answers as an empty one, a transfer waiting on the card ends in a data error, and a card-detect pad named with `cd=PIN` for it is let go. With a card in the SDMMC host and another on an SPI bus, `slot` or `cs` says which |
+| `sd insert FILE[,ro][,slot=N\|,cs=PIN][,cd=PIN]` | puts a card image in, as [`--sd`](CLI.md#sd-card) does at start; refused while a card is in. The card starts from power-on, so the firmware brings it up again |
 | `ping` | answers `ok` |
 | `help` | `ok`, then every command with its arguments, separated by ` \| `, on one line |
 | `part list` | the `--cosim-board` parts, by name |
+| `part NAME add MODULE [PIN=GPIO ...] [addr=N]` | plugs a `.wasm` part in while the firmware runs, wired as a board file's entry; a refusal leaves the board as it was |
+| `part NAME remove` | takes a part off the board: its pins and claims are let go |
 | `part NAME input KIND` | hands a part an interaction it understands, e.g. `press` |
 | `part NAME input KIND after MS` | the same, MS of **emulated** time from now, so `press` then `release after 3000` is a 3 s hold on the device's clock however slowly the emulator runs |
 | `part NAME input KIND at MS` | the same, at emulated time MS; name several steps against one `part clock` reading and their spacing holds. A time already past is handed over at once |
@@ -111,8 +115,9 @@ broadcast before its registration is accepted. It drives pins at a named emulate
 answers bus transactions, exchanges audio with an I2S unit, and sends frames
 to the camera receiver. One that claims the chip's EN pin holds the chip in
 reset and lets it go, on emulated time. When it
-disconnects its claims are released, as for a device unplugged, and a level
-it drove stays on the pin until something else drives it; EN it lets go.
+disconnects its claims are released, and a level it drove stays on the pin
+until something else drives it; EN it lets go. (A `.wasm` part taken off the
+board with `part NAME remove` lets go of its lines too.)
 
 `--cosim-tcp` goes with `--cosim-board`: the parts and the connections share
 one chip, and a pin one of them claims is refused to the other. The board's
@@ -126,6 +131,10 @@ reply to this consumer alone carries `@` and its name (`@tcp:1`). To the
 emulator, a frame is a bare `EmulatorMessage`. A consumer that stops reading
 loses broadcasts rather than holding the chip; a frame over 256 KiB closes the
 connection.
+
+Set `TCP_NODELAY` on the consumer's socket, as `tools/cosim_tcp` does: with
+Nagle on, a step's last frame can wait up to 40 ms for the emulator's ACK on
+Linux.
 
 Nothing authenticates a connection, as nothing does on `--uart-tcp` or
 `--control-tcp`: whoever can reach the port is a consumer. Bind loopback
@@ -196,6 +205,46 @@ started its driver, or the chip reset. The emulator never stops for a master,
 and a slave with no transaction loaded is clocked all the same, so a
 protocol needs the handshake line a board would have; handshake, data-ready
 and reset lines are ordinary pins (`gpio_claim`, `en_claim`).
+
+`twai` is the rest of a CAN bus. A TWAI controller with nothing attached is
+alone behind its transceiver: what it sends is echoed back and nobody
+acknowledges, so a frame ends in an ACK error unless the firmware runs the
+controller in self-test mode. The device claims the pads of the controller's
+transceiver (`twai_claim(rx_pin, tx_pin)`, named from the chip's end) and
+stands for every other node: the controller's frames are acknowledged and
+printed as `candump` prints them, and `--send` puts frames on the bus.
+
+```sh
+esp-emu --chip esp32c6 --firmware twai_sender/build/merged_flash.bin --cosim-tcp 127.0.0.1:5593 &
+python3 tools/cosim-tcp.py 5593 twai --rx 5 --tx 4 --send 123#DEADBEEF --every-ms 500
+```
+
+A frame is one message. `TwaiTx` carries each frame the controller completed,
+stamped with the end of its EOF; `twai_rx(at_ns, frame)` starts a frame at
+`at_ns` of emulated time, which the controller receives a frame's length
+later at its own bit rate. On a busy bus the frame waits, and one that starts
+together with a frame of the controller's arbitrates with it by identifier.
+`TwaiBus` says when the controller joins or leaves the bus and at what bit
+rate; a frame sent while it is off the bus is dropped. `--silent` makes the
+device a monitor that acknowledges nothing, and `--echo` sends each frame
+back with its identifier one higher.
+
+`--socketcan IFACE` (Linux) joins the controller to a SocketCAN interface, so
+`candump`, `cansend`, a `vcan0` shared with another program or a real USB
+adapter are on its bus:
+
+```sh
+sudo modprobe vcan && sudo ip link add vcan0 type vcan && sudo ip link set vcan0 up
+python3 tools/cosim-tcp.py 5593 twai --rx 5 --tx 4 --socketcan vcan0 &
+candump vcan0
+```
+
+Given `--rx` more than once the device joins the buses: each controller's
+frames are sent to the others, which is how two controllers of one chip, or
+of two emulators, talk to each other. The bus crosses a frame at a time: a
+frame's bits are not negotiated between the two ends, and the controller's
+receive pad does not move. Its transmit pad carries the bits of what it
+sends while something watches that pad (`gpio_claim`'s watch or edge pins).
 
 A master that does not know its whole transfer in advance sends it in pieces
 with `hold_cs=True`: chip select stays low, each piece is answered with its

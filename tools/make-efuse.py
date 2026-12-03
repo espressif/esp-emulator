@@ -165,14 +165,16 @@ def esp32_image(major, minor, mac):
     efuse_ll combines CHIP_VER_REV1 (word 3 bit 15), CHIP_VER_REV2 (word 5
     bit 20) and bit 31 of APB_CTRL_DATE, which esp-emu's ESP32 always sets:
     both fuses make v3, neither makes v0. WAFER_VERSION_MINOR is word 5
-    bits 24-25. CK8M_FREQ (word 4) is what the ROM tells the crystal by.
+    bits 24-25. CK8M_FREQ (word 4) is what the ROM tells the crystal by,
+    and ADC_VREF above it (bits 8-12, sign-magnitude) is minus zero: the
+    nominal 1100 mV, burned as far as adc_cali can tell.
     """
     if major not in (0, 3) or not 0 <= minor <= 3:
         raise ValueError
     blk0 = [0] * 7
     blk0[1] = int.from_bytes(mac[2:6], "big")
     blk0[2] = mac_crc8(mac) << 16 | int.from_bytes(mac[0:2], "big")
-    blk0[4] = 53
+    blk0[4] = 53 | 0b10000 << 8
     blk0[5] = minor << 24
     if major == 3:
         blk0[3] |= 1 << 15

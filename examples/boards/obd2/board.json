@@ -1,0 +1,3 @@
+{ "parts": {
+    "ecu": { "module": "obd2.wasm", "pins": { "TXD": 4, "RXD": 5 } }
+} }

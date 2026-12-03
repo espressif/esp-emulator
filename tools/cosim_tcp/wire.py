@@ -160,6 +160,18 @@ def usb_host_claim(port=0):
     return ld(24, field(1, varint(port)))                            # Claim.usb_host
 
 
+def twai_claim(rx_pin, tx_pin=None, silent=False):
+    """The rest of the CAN bus a TWAI controller is on: named from the
+    chip's end, `rx_pin` the pad the controller receives on, `tx_pin` the
+    pad it transmits on. `silent` acknowledges nothing, as a bus monitor."""
+    c = field(2, varint(rx_pin))
+    if tx_pin is not None:
+        c = field(1, varint(tx_pin)) + c
+    if silent:
+        c += field(3, varint(1))
+    return ld(25, c)                                                 # Claim.twai
+
+
 def register(name, *claims):
     """One consumer with its claims; a board of devices is one consumer."""
     reg = field(1, varint(1)) + ld(2, name.encode()) + b"".join(ld(3, c) for c in claims)
@@ -306,6 +318,63 @@ def spi_master_result(payload):
         return None
     r = decode(msg[39])
     return r.get(1, 0), bool(r.get(2, 0)), r.get(3, b""), msg.get(SIM_TIME, 0)
+
+
+def can_frame(ident, data=b"", extended=None, remote=False, fd=False, brs=False, dlc=0):
+    """A CanFrame. `extended` defaults to whether `ident` needs 29 bits; a
+    remote frame's length goes in `dlc`."""
+    extended = ident > 0x7FF if extended is None else extended
+    f = field(1, varint(ident)) if ident else b""
+    for num, flag in ((2, extended), (3, remote), (4, fd), (5, fd and brs)):
+        if flag:
+            f += field(num, varint(1))
+    if data:
+        f += ld(7, bytes(data))
+    if dlc:
+        f += field(8, varint(dlc))
+    return f
+
+
+def can_frame_fields(buf):
+    """A CanFrame as a dict: id, extended, remote, fd, brs, esi, data, dlc."""
+    f = decode(buf)
+    return {"id": f.get(1, 0), "extended": bool(f.get(2, 0)), "remote": bool(f.get(3, 0)),
+            "fd": bool(f.get(4, 0)), "brs": bool(f.get(5, 0)), "esi": bool(f.get(6, 0)),
+            "data": f.get(7, b""), "dlc": f.get(8, 0)}
+
+
+def twai_rx(at_ns, frame, rx_pin=None, error=False):
+    """A frame another node of the bus sends, its start of frame at `at_ns`:
+    `frame` is a can_frame(). `rx_pin` names the bus, for a consumer that
+    claims several; `error` destroys the frame on the bus. Needs twai_claim."""
+    r = ld(1, frame)
+    if error:
+        r += field(2, varint(1))
+    if rx_pin is not None:
+        r += field(3, varint(rx_pin))
+    return field(1, varint(at_ns)) + ld(48, r)                       # sim_time_ns, twai_rx
+
+
+def twai_bus(payload):
+    """A frame's TwaiBus as a dict (rx_pin, controller, online, listen_only,
+    bitrate, data_bitrate, fd), else None."""
+    msg = message(payload)
+    if 46 not in msg:                                                # EmulatorMessage.twai_bus
+        return None
+    b = decode(msg[46])
+    return {"rx_pin": b.get(1, 0), "controller": b.get(2, 0), "online": bool(b.get(3, 0)),
+            "listen_only": bool(b.get(4, 0)), "bitrate": b.get(5, 0), "data_bitrate": b.get(6, 0),
+            "fd": bool(b.get(7, 0))}
+
+
+def twai_tx(payload):
+    """`(frame, acked, rx_pin, end_ns)` of a frame's TwaiTx, else None:
+    `frame` as can_frame_fields gives it, `end_ns` the end of its EOF."""
+    msg = message(payload)
+    if 47 not in msg:                                                # EmulatorMessage.twai_tx
+        return None
+    t = decode(msg[47])
+    return can_frame_fields(t.get(1, b"")), bool(t.get(2, 0)), t.get(3, 0), msg.get(SIM_TIME, 0)
 
 
 USB_SPEEDS = {0: None, 1: "full", 2: "high"}
@@ -506,7 +575,11 @@ def connect(port, host="127.0.0.1"):
     """Connect, waiting a few seconds for an emulator still starting."""
     for _ in range(50):
         try:
-            return socket.create_connection((host, port))
+            s = socket.create_connection((host, port))
+            # Frames go out as written: a clock holder's step is several small
+            # frames, and Nagle would hold the grant for the emulator's delayed ACK.
+            s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            return s
         except ConnectionRefusedError:
             time.sleep(0.1)
     sys.exit("nothing listening: is esp-emu running with --cosim-tcp?")
@@ -530,6 +603,8 @@ EVENTS = [
     ("csi_format", csi_format, False),
     ("en", en_level, True),
     ("dsi", dsi_event, False),
+    ("twai_bus", twai_bus, False),
+    ("twai_frame", twai_tx, True),
 ]
 
 

@@ -28,7 +28,7 @@ In that folder:
 ```
 
 The firmware scans the bus and finds the sensor alone, `SCAN: port=0
-found=0x44`, reads it twice, prints `I2C_SENSOR: done`, then prints a reading
+found=0x44`, reads it twice and once more at 400 kHz, prints `I2C_SENSOR: done`, then prints a reading
 every second: `SENSOR: t=22.50 rh=45.00`. In a second terminal, connect to the
 emulator's control channel:
 

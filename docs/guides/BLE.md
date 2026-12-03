@@ -2,7 +2,7 @@
 
 Running NimBLE and Bluedroid firmware against a [virtual controller](#virtual-controllers) or a [physical Linux HCI adapter](#physical-adapter-linux). Matter over BLE is covered in [MATTER.md](MATTER.md).
 
-BLE firmware runs natively in the emulator: the NimBLE host stack on every BLE chip, Bluedroid on ESP32-S31 (its BTDM controller's standard VHCI driver is intercepted the same way), and Rust [esp-hal](https://github.com/esp-rs/esp-hal) / `esp-radio` firmware on ESP32-C3, C5, C6 and H2 (see [esp-hal / esp-radio firmware](#esp-hal--esp-radio-firmware)). HCI commands are either handled by a built-in virtual controller or forwarded to an external backend via `--ble-hci`. Requires `--elf` to provide firmware symbols for HCI interception.
+BLE firmware runs natively in the emulator: the NimBLE host stack on every BLE chip, Bluedroid on ESP32, ESP32-C3, ESP32-S3 and ESP32-S31 (the controller's standard VHCI driver is intercepted the same way), and Rust [esp-hal](https://github.com/esp-rs/esp-hal) / `esp-radio` firmware on ESP32-C3, C5, C6 and H2 (see [esp-hal / esp-radio firmware](#esp-hal--esp-radio-firmware)). HCI commands are either handled by a built-in virtual controller or forwarded to an external backend via `--ble-hci`. Requires `--elf` to provide firmware symbols for HCI interception.
 
 ## Virtual controllers
 
@@ -110,4 +110,4 @@ espflash save-image --chip esp32c6 --merge $ELF c6.bin
 esp-emu --chip esp32c6 --firmware c6.bin --elf $ELF --console usb-jtag
 ```
 
-For ESP32-C3 use `--target riscv32imc-unknown-none-elf --features esp32c3` and `--chip esp32c3`. Add `--ble-hci` as for IDF firmware. The log line `BLE: N functions intercepted (EspRadioNpl)` (C5/C6/H2) or `… (EspRadioBtdm)` (C3) confirms the ELF was recognised; a release build keeps the symbols, a stripped ELF cannot be intercepted. This example, run against `tools/bumble_test.py` (`--ble-hci tcp:localhost:9544`), advertises, accepts the connection, serves GATT discovery, reads, writes and notifications on ESP32-C3, C5, C6 and H2. For the other chips: `--features esp32h2` or `esp32c5` with the `riscv32imac` target.
+For ESP32-C3 use `--target riscv32imc-unknown-none-elf --features esp32c3` and `--chip esp32c3`. Add `--ble-hci` as for IDF firmware. The log line `BLE: N functions intercepted (esp-radio, C6/H2/C5 controller)` (C5/C6/H2) or `… (esp-radio, C3/S3 controller)` (C3) confirms the ELF was recognised; a release build keeps the symbols, a stripped ELF cannot be intercepted. This example, run against `tools/bumble_test.py` (`--ble-hci tcp:localhost:9544`), advertises, accepts the connection, serves GATT discovery, reads, writes and notifications on ESP32-C3, C5, C6 and H2. For the other chips: `--features esp32h2` or `esp32c5` with the `riscv32imac` target.

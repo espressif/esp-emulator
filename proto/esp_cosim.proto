@@ -161,6 +161,12 @@ message EmulatorMessage {
     UsbLink usb_link = 43;          // emu -> consumer
     UsbTransfer usb_transfer = 44;  // consumer -> emu
     UsbResult usb_result = 45;      // emu -> consumer
+
+    // The rest of a CAN bus, a TWAI controller one node of it, on ROUTER.
+    // See TwaiClaim.
+    TwaiBus twai_bus = 46;  // emu -> consumer
+    TwaiTx twai_tx = 47;    // emu -> consumer
+    TwaiRx twai_rx = 48;    // consumer -> emu
   }
 }
 
@@ -390,6 +396,7 @@ message Claim {
     SpiMasterClaim spi_master = 22;
     TimeClaim time = 23;
     UsbHostClaim usb_host = 24;
+    TwaiClaim twai = 25;
   }
 }
 
@@ -1259,6 +1266,129 @@ message UartTx {
 // overflows.
 message UartRx {
   bytes data = 1;
+}
+
+// "I am the rest of the CAN bus this controller's transceiver is on."
+//
+// The consumer stands for every other node of the bus: it is sent each frame
+// the controller completes (TwaiTx), its frames arrive at the controller
+// (TwaiRx), and unless it is `silent` the controller's frames are
+// acknowledged. It is told the controller's bit rate and whether it is on
+// the bus (TwaiBus), at the claim and whenever that changes.
+//
+// The bus is a frame at a time. The controller's RX pad is not driven: the
+// consumer's frames arrive as frames, not as edges, and a GPIO interrupt on
+// that pad does not fire. Its TX pad carries the bits of the frames it sends
+// while something watches the pad (GpioClaim.watch_pins or edge_pins), and
+// idles recessive otherwise. Bit timing is not negotiated: a frame takes
+// the time its bits take at the controller's own rate, whatever rate the
+// consumer had in mind.
+//
+// Which controller it is, the firmware decides: the emulator reads the pad
+// the controller's receive input is routed from, and its transmit output
+// when the claim names one, at every change of the routing. Until the driver
+// has run the pads select nothing, and a TwaiRx reaches nobody.
+//
+// A controller with no consumer is alone behind its transceiver: what it
+// sends is echoed back to it and nobody acknowledges, as on a board whose
+// bus connector is open. Two controllers of one chip are joined by a
+// consumer that claims both and passes each one's frames to the other.
+//
+// A consumer may hold several, one per bus: the messages name the bus by its
+// claim's rx_pin. A pad another TwaiClaim names, this consumer's or another's,
+// is refused.
+message TwaiClaim {
+  // Named from the CHIP's end, as on UartClaim: rx_pin is the pad the
+  // controller receives on (the transceiver's RXD), tx_pin the pad it
+  // transmits on (TXD). rx_pin is required. tx_pin may be left out: a node
+  // that only listens has none. `optional` for presence: GPIO 0 is a real pad.
+  optional uint32 tx_pin = 1;
+  optional uint32 rx_pin = 2;
+
+  // The consumer acknowledges nothing: a bus monitor. A frame the controller
+  // sends is then an ACK error for it, unless the firmware runs it in
+  // self-test mode, and is still sent on as a TwaiTx with `acked` false.
+  bool silent = 3;
+}
+
+// A CAN frame, classic or FD.
+message CanFrame {
+  // The identifier: 11 bits, or 29 when `extended`.
+  uint32 id = 1;
+  bool extended = 2;
+  // A remote frame (classic only): no data, `dlc` the length it asks for.
+  bool remote = 3;
+  // An FD frame (FDF), its data phase at the data bit rate (`brs`), its
+  // sender error passive (`esi`).
+  bool fd = 4;
+  bool brs = 5;
+  bool esi = 6;
+  // The data: up to 8 bytes, or one of the FD lengths up to 64 (12, 16, 20,
+  // 24, 32, 48, 64). A length between two FD lengths is padded with zeros
+  // to the next.
+  bytes data = 7;
+  // The data length code, for a remote frame and for a classic frame whose
+  // DLC is above 8. Left 0, it is taken from len(data).
+  uint32 dlc = 8;
+}
+
+// The controller's side of the bus, on ROUTER to the consumer that holds
+// its TwaiClaim: sent when the claim resolves to a controller and whenever a
+// field changes.
+message TwaiBus {
+  // The claim this is about: its rx_pin.
+  uint32 rx_pin = 1;
+  // IDF's controller number, for logs.
+  uint32 controller = 2;
+  // The controller takes part in the bus: out of reset mode (enabled) and
+  // not bus-off. While false a TwaiRx is not seen and nothing is sent.
+  bool online = 3;
+  // It only listens: it acknowledges nothing and sends nothing.
+  bool listen_only = 4;
+  // The nominal bit rate its timing registers give, in bits per second, and
+  // the data-phase rate of an FD controller (equal to `bitrate` otherwise).
+  uint32 bitrate = 5;
+  uint32 data_bitrate = 6;
+  // The controller is the FD one.
+  bool fd = 7;
+}
+
+// A frame the controller put on the bus, on ROUTER to the consumer that
+// holds its TwaiClaim. sim_time_ns is the end of the frame's EOF, when its
+// receivers take it as valid. Sent for every frame that reached that point:
+// one a bit error or lost arbitration cut short is never sent.
+message TwaiTx {
+  CanFrame frame = 1;
+  // Some node acknowledged it. False only with a silent consumer, for a
+  // frame sent in self-test mode.
+  bool acked = 2;
+  // The claim it was sent on: its rx_pin.
+  uint32 rx_pin = 3;
+}
+
+// A frame another node sends, on ROUTER from the consumer that holds the
+// TwaiClaim. Its start of frame is at EmulatorMessage.sim_time_ns, scheduled
+// through the same queue as a GpioDrive: a time already past starts at once
+// and is counted in ClockSync.events_fired_late. On a busy bus it waits for
+// the bus, in the order sent; a frame that starts together with one of the
+// controller's arbitrates with it by identifier, and the controller sees
+// arbitration lost when the consumer's wins.
+//
+// The controller receives it at the end of its EOF and acknowledges it
+// unless it only listens; the consumer is not told which. A frame sent
+// while the controller is off the bus (TwaiBus.online false) is dropped.
+// An FD frame sent to a controller that takes none (TwaiBus.fd false, or an
+// FD controller the firmware set to classic frames) is a bus error to it,
+// as `error` is. A chip reset drops those scheduled.
+message TwaiRx {
+  CanFrame frame = 1;
+  // The frame is destroyed on the bus: the controller sees a bus error in
+  // it (a stuff error in the data field), counts it, and receives nothing.
+  bool error = 2;
+  // The bus it is sent on: the rx_pin of one of the sender's TwaiClaims.
+  // May be left out by a consumer that holds one claim; with several, a
+  // frame that names none is dropped.
+  optional uint32 rx_pin = 3;
 }
 
 // The waveform a PWM block (LEDC, or an MCPWM generator) puts on a pin some

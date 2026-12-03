@@ -8,3 +8,9 @@ CONFIG_BT_NIMBLE_ENABLED=y
 # The S3 ROM and bootloader write nothing to UART0 in this configuration, so
 # the suite only passes if the emulator follows the moved console.
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# WiFi, BLE and a USB console outgrow the single-app-large layout's 1.5 MB
+# factory partition on IDF v6.3: a 3 MB one on a 4 MB flash.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_large.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

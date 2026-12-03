@@ -313,6 +313,8 @@ fn main() {
     println!("ESP Emulator Relay {} is running.", esp_emu_relay::VERSION);
     let (base, host_note) = match config.tls {
         Some(_) => (format!("wss://HOST:{}", addr.port()), ", where HOST is a name on the certificate"),
+        // No page can connect to the wildcard address
+        None if addr.ip().is_unspecified() => (format!("ws://HOST:{}", addr.port()), ", where HOST is this computer's address"),
         None => (format!("ws://{addr}"), ""),
     };
     let url = match &config.token {

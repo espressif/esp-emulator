@@ -114,6 +114,13 @@ class Device:
     def dsi(self, event):
         """A DSI command, format or rows tuple, as `wire.dsi_event` gives."""
 
+    def twai_bus(self, bus):
+        """A TWAI controller's side of the CAN bus it claimed changed, as
+        `wire.twai_bus` gives it."""
+
+    def twai_frame(self, frame, acked, rx_pin, end_ns):
+        """A frame the controller on the bus of `rx_pin` put on it."""
+
     def en(self, at, level):
         """The chip's EN pin changed at `at` ns."""
 
@@ -177,6 +184,11 @@ class Session:
         `hold_cs` chip select stays low and the next call goes on with the
         same transfer."""
         self.send(wire.spi_master_transfer(self.now if at is None else at, ident, tx, sck_hz, hold_cs))
+
+    def twai_send(self, frame, rx_pin=None, at=None, error=False):
+        """Put `frame` (a wire.can_frame()) on a claimed CAN bus at `at` ns
+        (default: now), as another node of it."""
+        self.send(wire.twai_rx(self.now if at is None else at, frame, rx_pin, error))
 
     def usb_transfer(self, ident, endpoint, setup=b"", data=b"", length=0, timeout_us=0, at=None):
         """Run a transfer as the USB host at `at` ns (default: now); the
