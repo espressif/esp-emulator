@@ -82,4 +82,4 @@ Every chip boots its real ROM and bootloader. ESP32-P4 has no radio and gets Wi-
 
 ## Help
 
-Found a bug, or need a peripheral that is not emulated yet? [Open an issue](https://github.com/espressif/esp-emulator/issues). The [release notes](https://github.com/espressif/esp-emulator/releases) list what changed in each version.
+Found a bug, or need a peripheral that is not emulated yet? [Open an issue](https://github.com/espressif/esp-emulator/issues). For questions, ideas and demos, use [Discussions](https://github.com/espressif/esp-emulator/discussions): the [Show and tell](https://github.com/espressif/esp-emulator/discussions/categories/show-and-tell) category has demos you can open in your browser. The [release notes](https://github.com/espressif/esp-emulator/releases) list what changed in each version.
