@@ -1,0 +1,11 @@
+{ "parts": {
+    "display": { "module": "co5300.wasm",
+                 "pins": { "CS": 50, "SCK": 42, "D0": 36, "D1": 51, "D2": 35, "D3": 9, "TE": 43 } },
+    "touch": { "module": "cst9220.wasm", "pins": { "SCL": 3, "SDA": 56, "INT": 6 } },
+    "gauge": { "module": "bq27220.wasm", "pins": { "SCL": 3, "SDA": 56 } },
+    "codec": { "module": "es8311.wasm", "addr": 25,
+               "pins": { "SCL": 3, "SDA": 56, "DSDIN": 52, "ASDOUT": 40, "PA": 45 } },
+    "imu": { "module": "bmi270.wasm", "addr": 105, "pins": { "SCL": 3, "SDA": 56 } },
+    "interact": { "module": "mosaico_interact.wasm",
+                  "pins": { "SCL": 1, "SDA": 0, "KEY_L": 13, "KEY_R": 12, "PIR": 4, "LDR": 53 } }
+} }

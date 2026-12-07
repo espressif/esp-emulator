@@ -15,7 +15,7 @@ This downloads the latest version to `$HOME/.local/bin/esp-emu`. If `~/.local/bi
 To install a specific version:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh | sh -s -- --version 1.4.0
+curl -fsSL https://raw.githubusercontent.com/espressif/esp-emulator/main/install.sh | sh -s -- --version 1.5.0
 ```
 
 The installer has more options: `--check` (print the latest version and install nothing), `--bin-dir DIR`, `--force` and `--quiet`. `--help` lists all of them:

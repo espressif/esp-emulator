@@ -51,6 +51,10 @@ an IR remote.
 | WS2812 | an LED strip the chip drives through RMT, its pin read in runs of edges | [part](../../examples/parts/ws2812), [board](../../examples/boards/ws2812/README.md) |
 | OV2640 | a camera sensor on DVP (ESP32-S3, P4, S31), which can be shown a picture | [part](../../examples/parts/ov2640), [board](../../examples/boards/camera/README.md) |
 | OV5647 | a camera sensor on ESP32-P4's MIPI CSI link | [part](../../examples/parts/ov5647), [board](../../examples/boards/camera-p4/README.md) |
+| CO5300, CST9220, BQ27220 | the colour touch screen and the battery gauge of an ESP-Mosaico (ESP32-S31): a 480 x 480 AMOLED on QSPI read back through `part_render`, its touch panel and a fuel gauge on I2C | [screen](../../examples/parts/co5300), [touch](../../examples/parts/cst9220), [gauge](../../examples/parts/bq27220), [board](../../examples/boards/mosaico/README.md) |
+| Mosaico interaction module | a plug-in module found by its identity EEPROM, with two touch keys, a motion sensor and a light sensor | [part](../../examples/parts/mosaico_interact), [board](../../examples/boards/mosaico/README.md) |
+| ES8311, BMI270 | the audio codec and the motion sensor of an ESP-Mosaico: a speaker and a microphone on one I2S port, played and fed through `--part-wav` and `--part-wav-in`, and an accelerometer and gyroscope somebody tilts and shakes | [codec](../../examples/parts/es8311), [motion sensor](../../examples/parts/bmi270), [board](../../examples/boards/mosaico/README.md) |
+| SC101IOT | the camera sensor of an ESP-Mosaico's camera module, on the DVP bus: it sends the pictures it is shown, or colour bars | [part](../../examples/parts/sc101iot) |
 
 More parts will come from **esp-virtual-parts**, a separate project that will
 publish one `.wasm` file per component, plus an `index.json` listing each
@@ -66,7 +70,9 @@ examples kit, `esp-emu-<version>-examples.tar.gz`. Unpack both. The kit has a
 an `analog/`, a `watchdog/`, an `audio/`, an `ir/`, an `oled/`, a `dht/`, a `ws2812/`, a `camera/` and a `camera-p4/`
 folder. Each holds a board file, the parts and the firmware, ready to run:
 ESP32-C3 firmware, ESP32-C6 for the encoder, since the C3 has no pulse
-counter, ESP32-S3 for `camera/` and ESP32-P4 for `camera-p4/`.
+counter, ESP32-S3 for `camera/` and ESP32-P4 for `camera-p4/`. A `mosaico/` folder
+holds the board file and parts of an ESP-Mosaico, without firmware: its
+README says where that comes from.
 
 In the kit's `button/` folder:
 
@@ -483,6 +489,11 @@ line. One file then describes the whole board:
   an SPI bus, and `cd` for its card-detect pad. The image is a file
   in the board file's directory or below it: the firmware writes into it, so
   a board file cannot name a file elsewhere on the host.
+- A `nand` device is the serial NAND flash of
+  [`--nand`](CLI.md#spi-nand-flash): `image` is the file its pages are kept
+  in, `cs` its chip-select GPIO, with an optional `chip`. The image follows
+  the same rule as a card's, and its name must end in `.img`. It must exist:
+  an empty file is a blank device (`touch nand.img`).
 - An `rmt-loopback` wire feeds RMT TX channel `tx` into RX channel `rx`, as
   `--rmt-loopback TX:RX` does. Channel numbers are the TRM's.
 - Numbers may be JSON numbers or `"0x"` strings.
@@ -880,16 +891,44 @@ Several parts are several workers, each under its own name in the object
 passed to `CosimPump`. Two parts may not drive the same pin, answer the same
 I2C address on the same pads, or sit on the same chip-select pad.
 
+### Plug a part in and take it out while the firmware runs
+
+A part goes onto a running board with `addPart` and comes off it with
+`removePart`, as `part NAME add` and `part NAME remove` do on the
+[control channel](#drive-the-parts-while-the-firmware-runs). The chip is not
+restarted.
+
+```js
+// In: a new worker and channel, under a name no part on the pump has.
+const worker = new Worker("./part-worker.js", { type: "module" });
+worker.onmessage = (e) => log("part: " + JSON.stringify(e.data));
+const chan = new MessageChannel();
+pump.addPart("sensor", { port: chan.port1, worker });
+worker.postMessage({ type: "start", port: chan.port2, module: "./sht31.wasm",
+                     config: { pins: { SCL: 6, SDA: 5 } } }, [chan.port2]);
+
+// Out: its pins and claims are let go, and its worker is stopped.
+pump.removePart("sensor");
+```
+
+The part is on the board once its worker says `ready`. A part the emulator
+refuses (a pad already taken, a pad the chip does not have) says `error`
+instead and holds nothing; call `removePart` to free its name. A page whose
+parts all go in later starts from `new CosimPump(emu)` and skips
+`waitForDevice`. `button-demo.html` takes its button out and puts it back.
+
 ### Reference
 
 **`CosimPump`** (`cosim.js`):
 
 | Call | What it does |
 |---|---|
-| `new CosimPump(emu, ports, quantumUs = 1000)` | Attaches the co-simulation boundary to `emu`. `ports` maps each part's name to its `MessagePort`, or to `{ port, worker }` with the `Worker` running the part, which lets `start` stop a part that never answers (one bare entry is named `part`). `quantumUs` is the heartbeat, in emulated microseconds. |
+| `new CosimPump(emu, ports = {}, quantumUs = 1000)` | Attaches the co-simulation boundary to `emu`. `ports` maps each part's name to its `MessagePort`, or to `{ port, worker }` with the `Worker` running the part, which lets `start` stop a part that never answers (one bare entry is named `part`). `quantumUs` is the heartbeat, in emulated microseconds. |
+| `addPart(name, part)` | Plugs a part in, before the firmware runs or while it does. `part` is its `MessagePort` or `{ port, worker }`, as in `ports`. Throws when a part on the pump has that name. |
+| `removePart(name)` | Takes a part off the board, before the firmware runs or while it does: a line it drove is let go and rests on its pull, a voltage it held on an analog pad is gone, and an I2C address or chip select it answered has nobody on it. A transaction the firmware was waiting on it for fails as unanswered. Its `MessagePort` is closed and the `Worker` the pump was given for it is terminated. The same name can be added again. Throws when no part has that name. |
 | `waitForDevice(timeoutMs = 5000)` | Holds the firmware at reset until a part has registered. Resolves to `true`, or `false` on timeout. |
 | `pumpUntil(done, timeoutMs = 8000)` | The same, until `done()` returns true: for a page waiting on several parts. |
-| `start(onOutput, onError, hooks)` | Runs the firmware, paced to the wall clock. `hooks.onBatch()`, if given, runs after every batch: where a page asks its parts for the sound they make. `onOutput` gets the UART output, one or more whole lines per call. `onError` is called once if a batch throws, if the machine faults (a CPU fault or an intercepted panic, the fault report as the error's message), or if a part has not answered a bus transaction after 5 s, and the loop stops; in the second case every `Worker` the constructor was given is terminated first, so a spinning part does not go on taking a core. A restart the firmware asks for is performed; the parts stay attached. |
+| `start(onOutput, onError, hooks)` | Runs the firmware, paced to the wall clock. What a part says while the loop sleeps out its pacing is taken at once, with no emulated time passing, and a chip that was waiting on that part for a bus transaction goes on. `hooks.onBatch()`, if given, runs after every batch: where a page asks its parts for the sound they make. `onOutput` gets the UART output, one or more whole lines per call. `onError` is called once if a batch throws, if the machine faults (a CPU fault or an intercepted panic, the fault report as the error's message), or if a part has not answered a bus transaction after 5 s, and the loop stops; in the second case every `Worker` the pump was given is terminated first, so a spinning part does not go on taking a core. A restart the firmware asks for is performed; the parts stay attached. |
 | `stop()` | Stops the loop and flushes the last unfinished line to `onOutput`. |
 | `drain()` | Delivers every waiting frame to the parts. Only for a page that runs its own loop with `emu.run_batch` instead of `start`; such a page also decides how long to wait while `emu.cosim_awaiting_device()` says a part is answering. |
 
@@ -915,9 +954,10 @@ I2C address on the same pads, or sit on the same chip-select pad.
 | worker → page | `{ type: "ready", chip }` | The emulator accepted the part. |
 | worker → page | `{ type: "error", text }` | The part was refused, failed to load, or crashed; `text` says which. |
 
-`CosimPump` uses seven calls on the emulator itself: `cosim_attach`,
+`CosimPump` uses eight calls on the emulator itself: `cosim_attach`,
 `cosim_service`, `cosim_has_consumer`, `cosim_take_outbound`,
-`cosim_push_inbound`, `cosim_awaiting_device` and `cosim_awaited`. A page using
+`cosim_push_inbound`, `cosim_awaiting_device`, `cosim_awaited` and
+`cosim_unplug`. A page using
 `CosimPump` does not call them directly.
 
 ## Which versions work together

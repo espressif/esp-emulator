@@ -524,6 +524,14 @@ a PNG also inherits `Picture` (`picture.py`). The functions under all of it
 (`connect`, `register`, the claims, `decode`) are importable as before with
 `from cosim_tcp import ...`, for a script that wants its own loop.
 
+SDIO is on the bus both ways round and has no mode in `tools/cosim-tcp.py`
+yet: a consumer writes the messages itself. One with an `SdioClaim` is the IO
+card on the chip's SD/MMC host (ESP32-P4, S3, S31) and answers each CMD52 and
+CMD53 as a `BusRequest`. One with an `SdioHostClaim` is the host of the SDIO
+slave controller (ESP32-C5, C6) and sends `SdioHostTransfer`s. A consumer
+with one of each on two chips joins them, which is how
+[ESP-Hosted runs in a browser](HOSTED.md#in-a-browser).
+
 ## Execution Tracing and Profiling
 
 `--trace FILE` writes a per-task execution trace in Chrome Trace Event format.

@@ -47,6 +47,12 @@ To update later, run `esp-emu update`. For other ways to install and for the mos
 
 Pick a chip, drop a firmware image on the page and press Run. The emulator runs inside your tab and the firmware never leaves your computer. To give the firmware network access in the browser, install the small relay described in the [browser guide](docs/guides/BROWSER.md).
 
+## Try Mosaico Ideas
+
+**<https://espressif.github.io/esp-emulator/mosaico/>**
+
+An ESP-Mosaico board (ESP32-S31) in a browser tab, running its unchanged firmware. The screen is in the middle, with the touch panel, speaker and microphone, motion sensor and camera round it as [virtual parts](docs/guides/PARTS.md). The page downloads the Vibe Mode firmware itself, so you can try Vibe Mode and Mosaico Ideas without a board and without building anything. For internet access, run the same relay.
+
 ## Supported chips
 
 <!-- chip-list:begin -->

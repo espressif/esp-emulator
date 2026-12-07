@@ -7,6 +7,9 @@ behalf. Two emulator processes are bridged through a Unix-domain stream
 socket — no real hardware required. An ESP32-C5 can be the slave in place
 of the C6 (see [C5 as the slave](#c5-as-the-slave)).
 
+The two chips also run in one browser tab, joined over the co-simulation
+bus: see [In a browser](#in-a-browser).
+
 ## Overview
 
 ESP-Hosted is Espressif's protocol for using a wireless co-processor over
@@ -181,6 +184,64 @@ makes the pin active-high (default: active-low).
 The transport is a length-prefixed Unix `SOCK_STREAM` so it never drops
 bytes — even at high RPC throughput the queue grows on either side
 without packet loss.
+
+## In a browser
+
+A page has no socket, so there the two chips are joined over the
+co-simulation bus. Each chip is a `WasmEmulator` of its own, and
+`www/sdio-bridge.js` is a part on both boards:
+
+- On the host chip it holds an `SdioClaim`: it is the card on the SD/MMC
+  host, and each CMD52 and CMD53 the firmware sends reaches it as a
+  `BusRequest`. The emulator stops until the answer is in, as it does for an
+  I2C or SPI part, so the firmware sees the same timing however long the
+  answer took.
+- On the co-processor it holds an `SdioHostClaim`: it is the host of the
+  SDIO slave controller, sends each command on as an `SdioHostTransfer`, and
+  is told the interrupt line (DAT1) as it moves.
+- The host chip's reset pad is the co-processor's EN: the bridge watches the
+  pad and drives EN, so the firmware's reset pulse restarts the co-processor.
+
+```js
+import { SdioBridge } from "./sdio-bridge.js";
+
+const bridge = new SdioBridge({ resetPin: 54 });   // CONFIG_ESP_HOSTED_HOST_RESET_GPIO
+hostPump.addPart("sdio", bridge.hostPort);         // the ESP32-P4's CosimPump
+slavePump.addPart("sdio", bridge.slavePort);       // the ESP32-C5's or C6's
+```
+
+Each end is a `MessagePort`, so the two emulators can run in two workers:
+`www/chip-worker.js` runs one chip under a `CosimPump` and takes its parts'
+ports from the page. `www/hosted-demo.html` does that for an ESP32-P4 and an
+ESP32-C5 and shows both consoles. It loads `_hosted_host_fw.bin` and
+`_hosted_cp_fw.bin` from beside the page, or asks for the two merged flash
+images. Other parts go on either chip's pump beside the bridge.
+
+Checked with esp-hosted-mcu 3.0.9 and its `examples/ota/coprocessor_ota`:
+the P4 host brings the C5 up over SDIO, pushes
+a 1.2 MB co-processor image from its `slave_fw` partition through the OTA
+RPCs and activates it, and the C5 restarts into the new image. That example's
+`ota_partition.c` sends 1500-byte chunks, more than the 1488 bytes
+`EH_HOST_CP_OTA_CHUNK_MAX` allows in that version, so its first write is
+refused; the check builds it with `CHUNK_SIZE` 1400.
+
+What to expect:
+
+- **Speed.** Every SDIO command crosses between two workers. The 1.2 MB
+  update takes about 3,900 commands and 20 to 45 s in Chromium on a desktop,
+  varying from run to run; the native socket bridge takes about 17 s for the
+  same update.
+- **Two clocks.** Each chip keeps its own emulated time against the wall
+  clock, as two native processes do. A chip that waits on the other stands
+  still meanwhile.
+- **An answer must come.** A co-processor held in reset answers as an empty
+  slot. One whose page has stopped running it does not answer at all, and the
+  host chip's pump gives up after 5 s, as for any part.
+- **Not carried.** A `.wasm` part cannot be an SDIO device or host yet
+  (`proto/PART_ABI.md`).
+
+Outside a browser the same claims work over `--cosim-tcp`, for a consumer
+that speaks the protocol; `tools/cosim-tcp.py` has no SDIO mode.
 
 ## Troubleshooting
 

@@ -29,6 +29,7 @@ This page lists what works on each chip and what is not emulated yet. To install
 | MCPWM | ✅ | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | I2S | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | ADC | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Touch sensor | — | — | — | — | — | — | — | ✅ |
 | Event Task Matrix | — | — | ✅ | ✅ | ✅ | ✅ | — | ✅ |
 | TWAI (CAN) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Display and camera** | | | | | | | | |
@@ -80,7 +81,7 @@ Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-I
 - **Thread / 802.15.4**: the OpenThread `ot_cli` and `ot_br` examples run on ESP32-C6 and ESP32-H2. One emulator forms a Thread network on its own, and two emulators on the same computer join one Thread network. See [THREAD.md](THREAD.md).
 - **Ethernet**: the built-in Ethernet MAC works on ESP32, ESP32-P4 and ESP32-S31. Firmware built for QEMU with `CONFIG_ETH_USE_OPENETH` also works.
 - **Connection to your network**: user-mode networking needs no setup and works on any operating system. It includes NAT, DHCP, DNS, mDNS, IPv6, port forwarding (`hostfwd`) and ping. On Linux you can use a TAP interface instead, and on macOS vmnet. `net=CIDR` selects the subnet. See [NETWORKING.md](NETWORKING.md).
-- **ESP-Hosted**: an ESP32-P4 host and an ESP32-C5 or C6 co-processor run in two emulators that are connected over SDIO. See [HOSTED.md](HOSTED.md).
+- **ESP-Hosted**: an ESP32-P4 host and an ESP32-C5 or C6 co-processor run in two emulators that are connected over SDIO: two processes natively, or two workers in one browser tab. See [HOSTED.md](HOSTED.md).
 - **Matter and RainMaker**: see [MATTER.md](MATTER.md) and [RAINMAKER.md](RAINMAKER.md).
 
 ## Peripherals
@@ -89,6 +90,7 @@ Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-I
 - **USB Serial/JTAG**: works on every chip that has it, both as a console and as a port for flashing.
 - **USB-OTG** on S3 (full speed), P4 (high speed and full speed) and S31 (high speed): the chip works as a USB device, with buffer DMA or in slave (FIFO) mode. A virtual USB host inside the emulator detects the device. A TinyUSB CDC-ACM port can be the console, with `esp_tinyusb` or in an Arduino sketch. For mass-storage and HID devices, a program connected with `--cosim-tcp` can act as the host (`tools/cosim-tcp.py PORT usb-host`).
 - **SD card**: `--sd FILE` puts a card image in the SDMMC host of ESP32, P4, S3 or S31, and the standard `esp_vfs_fat_sdmmc_mount` mounts it. `--sd FILE,cs=PIN` connects the card to an SPI bus instead, for `esp_vfs_fat_sdspi_mount`. Without a card, commands time out, as they do with an empty slot.
+- **SPI NAND flash**: `--nand FILE,cs=PIN` puts a serial NAND flash (GigaDevice GD5F1GM7 or Winbond W25N01GV) on an SPI bus of any chip, and the `spi_nand_flash` component drives it. The image file keeps what the firmware writes.
 - **Basic blocks**: GPIO and IO_MUX, the system timer, the timer groups and their watchdogs, the RTC watchdog, the interrupt controllers, eFuse, SPI flash and GDMA.
 - **SPI**: the chip can be an SPI master. It can also be an SPI slave of a master connected with `--cosim-tcp` (not on ESP32). The standard `spi_master` and `spi_slave` drivers work.
 - **I2C**: the chip is an I2C master. An EEPROM at address 0x50 is always present on the bus, and `--i2c-dev` adds simple register-based devices.
@@ -96,6 +98,7 @@ Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-I
 - **I2S**: standard, TDM and PDM modes work at the sample rate the firmware sets. Transmit can be looped back to receive, and audio can be recorded to or played from WAV files (`--i2s-wav`, `--i2s-wav-in`).
 - **RMT, LEDC, PCNT and MCPWM**: these work, and their output signals have the correct timing.
 - **ADC**: one-shot and continuous modes work on C3, C5, C6, H2, P4, S3 and S31. On ESP32, one-shot reads work. A reading gives the voltage that a virtual part applies to the pin. If no part is connected, it gives the level of the pin's pull-up or pull-down resistor. Calibrated readings return the applied voltage.
+- **Touch sensor** on S31: the `esp_driver_touch_sens` driver works, with continuous scanning, one-shot measurements, the readings and the active and inactive callbacks. A touch pad counts as touched while something outside the chip holds its pin low, such as a push-button part wired to it. The readings are the same on every pad and carry no noise. The filters, proximity sensing, the waterproof shield and wake-up from sleep are not emulated yet.
 - **Event Task Matrix** on C5, C6, H2, P4 and S31: these events work: GPTimer alarms, MCPWM timer and comparator events, the DMA channels' end-of-frame and receive-done events, and GPIO edges. These tasks work: GPIO set, clear and toggle, the GPTimer tasks, the MCPWM timer sync, trip, capture and generator-stop tasks, and on S31 the ADC sample and stop tasks. A task runs at the time of its event. Other events and tasks are not emulated yet; the emulator logs a warning when the firmware enables a channel on one.
 - **Camera (DVP)** on S3, P4 and S31: the standard `esp_driver_cam` driver receives frames from a virtual camera part, from a program connected with `--cosim-tcp`, or from files (`--camera-frames`).
 - **LCD (i80 and RGB)** on S3, P4 and S31: `esp_lcd` works, and transfers take the time that the pixel clock set by the firmware requires.

@@ -44,6 +44,7 @@ Every `esp-emu` flag, and the emulator-side settings firmware cannot choose for 
 | `--trace <FILE>` | — | Write a per-task Chrome Trace Event trace for Perfetto; requires `--elf`. `--trace-pc-period N` sets the PC sample rate for the hot-symbol table (default 16 ticks, 0 disables). See [Execution Tracing and Profiling](HOST-INTERFACES.md#execution-tracing-and-profiling). |
 | `--log-file <FILE>` | — | Append the emulator's log lines to FILE instead of writing them to stderr; the firmware console stays on stdout. For a harness that reads stdout and stderr as one stream, where a log line written while the firmware is partway through a line otherwise lands inside it. The startup banner and fatal errors still go to stderr. |
 | `--sd <FILE[,ro][,slot=N\|,cs=PIN][,cd=PIN]>` | — | Put an SD card in the SDMMC host's slot (ESP32, ESP32-P4, ESP32-S3, ESP32-S31), or with `cs=PIN` on an SPI bus of any chip: `FILE` is a raw card image. See [SD Card](#sd-card). |
+| `--nand <FILE,cs=PIN[,chip=NAME]>` | — | Put a serial (SPI) NAND flash on an SPI bus, selected by GPIO `PIN`. See [SPI NAND Flash](#spi-nand-flash) |
 | `--i2c-dev <PORT:ADDR[,OPTS]>` | — | Put an I2C device at 7-bit `ADDR` on HP I2C port `PORT`, beside the built-in EEPROM at 0x50 (one at 0x50 answers in its place: `--i2c-dev 0:0x50,width=2` is the 24C32 IDF's `i2c_eeprom` example expects). It ACKs and reads back what was written, so a board's IO expander, touch controller, PMIC or sensor gets past init. Repeatable. Options: `width=2` (16-bit register addresses), `fill=0xNN` (initial register value, default 0xFF), `reg=REG=VAL` (preload a register, e.g. a chip ID). On a port a virtual part is wired to, parts alone answer. See [I2C Devices](#i2c-devices). The same device is a `devices` entry of type `regfile` in a `--cosim-board` file ([PARTS.md](PARTS.md#run-parts-in-the-command-line-emulator)). |
 | `--rmt-loopback <TX:RX>` | — | Feed an RMT TX channel's symbols into an RX channel, standing in for a wire between two pins (runs the stock `ir_nec_transceiver` example). Several pairs are comma-separated; channel numbers are the chip's own, so RX starts at 2 on C3/C5/C6/H2 and at 4 on P4/S3/S31, and on ESP32 any of the eight channels receives. TX and RX on the same pin need no flag. The same wire is a `wires` entry of type `rmt-loopback` in a `--cosim-board` file. |
 | `--i2s-wav <FILE>` | — | Record what an I2S unit transmits to a WAV file, whether or not a receiver listens: a speaker amplifier on the data pad. The header carries the sample rate, channels and width the firmware programmed. |
@@ -215,6 +216,38 @@ esp-emu --chip esp32p4 --firmware build/merged_flash.bin --sd card.img
 In a `--cosim-board` file the same card is a `devices` entry:
 `{ "type": "sdcard", "image": "card.img", "read_only": false, "slot": 0 }`,
 or with `"cs": 10` in place of `"slot"`.
+
+## SPI NAND Flash
+
+`--nand FILE,cs=PIN` puts a serial NAND flash on an SPI bus, on any chip.
+`PIN` is the GPIO the firmware gives the device as its chip select
+(`spics_io_num`). The `spi_nand_flash` component finds the device, and a file
+system on it (FAT or LittleFS) mounts as on a board.
+
+```sh
+esp-emu --chip esp32s31 --firmware build/merged_flash.bin --nand nand.img,cs=23
+```
+
+- If `FILE` does not exist, the emulator creates it and the device starts
+  blank. The firmware then has to format it, as on a new board.
+- What the firmware writes goes to the file, so the content is there in the
+  next run. The file is as long as the highest page written needs: a page
+  written near the end of the device makes it about 140 MB.
+- The emulator refuses a file that is not an image of the chosen device, so
+  it does not write over another file by mistake.
+- The image holds each page followed by its spare bytes, from page 0. For the
+  default device that is 2048 + 128 bytes a page.
+- `chip=NAME` picks the device: `gd5f1gm7` (GigaDevice, 1 Gbit, the default)
+  or `w25n01gv` (Winbond, 1 Gbit).
+
+In a `--cosim-board` file the same device is a `devices` entry:
+`{ "type": "nand", "image": "nand.img", "cs": 23 }`, with an optional
+`"chip"`. There the file must exist; an empty file is a blank device.
+
+The emulator does not model bad blocks or ECC errors: every page reads back
+as it was written. The device answers only when the SPI driver controls its
+chip select (`spics_io_num`), not when the firmware toggles that pin as a
+GPIO itself.
 
 ## I2C Devices
 

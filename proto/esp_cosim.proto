@@ -167,6 +167,15 @@ message EmulatorMessage {
     TwaiBus twai_bus = 46;  // emu -> consumer
     TwaiTx twai_tx = 47;    // emu -> consumer
     TwaiRx twai_rx = 48;    // consumer -> emu
+
+    // An SDIO host outside the emulator, the chip's SDIO slave its device,
+    // on ROUTER. See SdioHostClaim.
+    SdioHostTransfer sdio_host_transfer = 49;  // consumer -> emu
+    SdioHostResult sdio_host_result = 50;      // emu -> consumer
+    // The SDIO interrupt line, on ROUTER: from the device of an SdioClaim
+    // to the emulator, and from the emulator to the host of an
+    // SdioHostClaim. See SdioInterrupt.
+    SdioInterrupt sdio_interrupt = 51;
   }
 }
 
@@ -397,6 +406,8 @@ message Claim {
     TimeClaim time = 23;
     UsbHostClaim usb_host = 24;
     TwaiClaim twai = 25;
+    SdioClaim sdio = 26;
+    SdioHostClaim sdio_host = 27;
   }
 }
 
@@ -1537,6 +1548,7 @@ message BusRequest {
   oneof op {
     I2cTransaction i2c = 2;
     SpiTransfer spi = 3;
+    SdioTransfer sdio = 4;
   }
 }
 
@@ -1548,15 +1560,17 @@ message BusReply {
   // ESP_ERR_NOT_FOUND from i2c_master_probe and as a failed transfer
   // otherwise. On SPI, where nothing acknowledges, a MISO nobody drives: the
   // read gets 0xFF. An I2C device that is there and has nothing to send ACKs
-  // with no data; an SPI read is answered with its rx_len bytes.
+  // with no data; an SPI read is answered with its rx_len bytes. On SDIO no
+  // response to the command: the host's response timeout, and no data phase.
   bool ack = 2;
   // The bytes read: read_len (I2C) or rx_len (SPI) of them, in the order they
   // were clocked. Fewer are padded with 0xFF, what a master reads from a line
   // nobody drives; more are dropped. Either is logged. Ignored for a
-  // write-only I2C transaction.
+  // write-only I2C transaction. For SDIO see SdioTransfer.
   bytes data = 3;
   // Which kind of transaction this answers: echo the BusRequest's op, so
-  // BUS_OP_I2C for an I2C transaction and BUS_OP_SPI for an SPI transfer. It
+  // BUS_OP_I2C for an I2C transaction, BUS_OP_SPI for an SPI transfer and
+  // BUS_OP_SDIO for an SDIO command. It
   // picks the bus the reply is offered
   // to, and that bus then checks a request of its own is out under
   // correlation_id, so a reply to a question nobody asked is refused rather
@@ -1569,6 +1583,7 @@ enum BusOp {
   BUS_OP_UNSPECIFIED = 0;
   BUS_OP_I2C = 1;
   BUS_OP_SPI = 2;
+  BUS_OP_SDIO = 3;
 }
 
 // One logical I2C transaction. See BusRequest.
@@ -1687,6 +1702,116 @@ message SpiPhase {
   // The bits in wire order, packed like `tx`: bytes in the order sent, each
   // MSB first unless lsb_first. A partial last byte sends its first
   // bits % 8 bits in that order (the high bits when MSB first).
+  bytes data = 3;
+}
+
+// "I am the SDIO device on the chip's SD/MMC host."
+//
+// The chip is the host and the consumer an IO card on its bus: a Wi-Fi
+// module, or another chip's SDIO slave behind a consumer that relays to it.
+// No pads are named. The host answers the card identification itself, as an
+// IO-only card with one function (CMD5, CMD3, CMD7), on whichever slot the
+// firmware brings an IO card up on; a memory card in a slot (`--sd`)
+// answers that slot. What crosses is every IO command after that, as a
+// BusRequest carrying an SdioTransfer, function 0 (the CCCR) included.
+//
+// One consumer per chip. Refused on a chip with no SD/MMC host, and while
+// another consumer holds it.
+//
+// The device's lines beside the bus are ordinary pins: a reset or power
+// enable the host drives is a GpioClaim watch.
+message SdioClaim {}
+
+// One IO command, as the host sent it: CMD52 (IO_RW_DIRECT) or CMD53
+// (IO_RW_EXTENDED). See BusRequest, whose rules hold: the emulator stops
+// until the BusReply, and every command must be answered.
+//
+// The BusReply's `data` is, for a CMD52, the one byte of the R5 response:
+// the register read, or after a write the byte written, or the register
+// read back when read_after_write is set. For a CMD53 read it is read_len
+// bytes; fewer are padded with 0xFF, more are dropped. For a CMD53 write it
+// is empty. `ack` false is a device that did not respond.
+//
+// The command's response reaches the firmware when the reply is in, and a
+// CMD53's data phase ends after its time on the bus.
+message SdioTransfer {
+  // The host slot the command was sent on: 0 or 1.
+  uint32 slot = 1;
+  // The function number, 0..7. Function 0 is the card's common registers.
+  uint32 function = 2;
+  // The 17-bit register address.
+  uint32 address = 3;
+  // CMD53. False: CMD52, which moves one byte.
+  bool extended = 4;
+  // The direction: true, the host writes.
+  bool write = 5;
+  // What the host writes: one byte for a CMD52, the data phase for a CMD53.
+  // Empty for a read.
+  bytes data = 6;
+  // How many bytes a CMD53 read asks for. 0 otherwise.
+  uint32 read_len = 7;
+  // CMD53 in block mode, of block_size bytes a block. False: byte mode.
+  bool block_mode = 8;
+  uint32 block_size = 9;
+  // CMD53 OP code: the address counts up with each byte. False: every byte
+  // is at `address`, as a FIFO is read.
+  bool incrementing = 10;
+  // CMD52 RAW flag on a write: answer with the register read back.
+  bool read_after_write = 11;
+}
+
+// The SDIO interrupt: the level of DAT1, which a card pulls low to ask for
+// the host's attention and lets go once the host has cleared the cause.
+//
+// From the device of an SdioClaim to the emulator: the chip's host latches
+// the falling edge as its SDIO interrupt and the pad the firmware routed
+// DAT1 to follows the level. Taken when it arrives, not scheduled. A device
+// that leaves lets go of the line.
+//
+// From the emulator to the host of an SdioHostClaim: every change of the
+// line the chip's SDIO slave drives, in order, and its level as the claim
+// is accepted.
+message SdioInterrupt {
+  // True: DAT1 is low, the interrupt is pending.
+  bool asserted = 1;
+}
+
+// "I am the SDIO host, and the chip's SDIO slave controller is my card."
+//
+// The other way round from SdioClaim: the consumer is a host processor and
+// the chip the co-processor on its SDIO bus (IDF's sdio_slave driver, the
+// ESP-Hosted slave firmware). The consumer sends each IO command as an
+// SdioHostTransfer and is told the interrupt line with SdioInterrupt.
+//
+// No pads are named: the slave controller's pads are fixed. The card
+// identification is not carried: a consumer is the host from its claim on.
+// One consumer per chip. Refused on a chip with no SDIO slave controller.
+//
+// The chip's reset is its EN pin: EnClaim and EnDrive.
+//
+// A consumer holding an SdioClaim on one chip and an SdioHostClaim on
+// another joins the two: each BusRequest's SdioTransfer goes on as an
+// SdioHostTransfer, each SdioHostResult back as the BusReply, and each
+// SdioInterrupt across as it is.
+message SdioHostClaim {}
+
+// One IO command the host sends the chip's SDIO slave, scheduled as a
+// GpioDrive is by EmulatorMessage.sim_time_ns and answered with an
+// SdioHostResult. Commands of one host are taken in the order sent.
+message SdioHostTransfer {
+  // Quoted back in the SdioHostResult. The consumer's own.
+  uint64 id = 1;
+  SdioTransfer transfer = 2;
+}
+
+// What an SdioHostTransfer came to, on ROUTER to the consumer that sent it.
+message SdioHostResult {
+  uint64 id = 1;
+  // False: the chip did not respond. It is held in reset (EN low), or the
+  // chip reset with the command scheduled.
+  bool responded = 2;
+  // As a BusReply's data for an SdioTransfer: a CMD52's response byte, a
+  // CMD53 read's read_len bytes, empty for a CMD53 write.
   bytes data = 3;
 }
 

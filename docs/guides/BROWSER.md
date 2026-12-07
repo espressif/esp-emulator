@@ -61,6 +61,19 @@ are the examples. See
 [PARTS.md](PARTS.md) for how to run them, how to write a part of your own, and
 how to use parts in your own page.
 
+`mosaico/` is a whole board: an ESP-Mosaico (ESP32-S31) running its Vibe
+Mode firmware, with the screen in the middle and its touch panel, speaker
+and microphone, motion sensor, camera or interaction module, storage and
+internet round it. The page downloads the firmware the ESP-Mosaico project
+publishes; `mosaico/README.md`, beside the page in the browser archive, says
+what else it needs. The published page is
+<https://espressif.github.io/esp-emulator/mosaico/>.
+
+Two chips can run in one tab with their SDIO joined: an ESP32-P4 host and
+its ESP32-C5 or C6 co-processor over ESP-Hosted, each in a worker.
+`hosted-demo.html` is the example; see
+[HOSTED.md](HOSTED.md#in-a-browser).
+
 ## Browser Networking
 
 By default, the browser emulator runs in internal-only mode: WiFi association and DHCP work, but the firmware has no path to the real network. The **Network** panel connects it to `esp-emu-relay`, a small program that runs on Linux, macOS or Windows. A custom page can also bridge raw frames to a Linux TAP interface (see [TAP proxy](#tap-proxy)).
@@ -353,7 +366,8 @@ A host that owns virtual time (a test bench with its own stimuli and device mode
 | `run_until(cycles)` | Run for at most `cycles` of emulated time. A wait (`wfi`/`waiti`) is skipped to its wake-up or to the bound, whichever comes first, and the harts are still waiting at the bound. Returns UART output, like `run_batch`. |
 | `run_batch(count)` | Run about `count` instructions, shared between the running harts. A wait runs on to its wake-up, so emulated time can pass `count` by up to a million cycles. |
 | `cycles()` | Emulated time in CPU-clock cycles: the clock the firmware's timers count, the same on single- and dual-core chips. |
-| `cycles_per_us()` | CPU-clock cycles per microsecond, to turn `cycles()` into time. It follows the clock the firmware sets. |
+| `cycles_per_us()` | CPU-clock cycles per microsecond now. It follows the clock the firmware sets; for time, use `emulated_us()`. |
+| `emulated_us()` | Emulated time in microseconds since the chip's reset. It stays right when the firmware changes its CPU frequency, so use it for a speed readout. |
 
 After `run_until(n)`, `cycles()` has advanced by `n`, or by less when the run stopped early: a restart, a fault, or a virtual part that has not answered. A breakpoint instruction in the firmware does not stop it: the chip takes its breakpoint exception (RISC-V) or debug exception (Xtensa) and runs on. Read `cycles()` after each call instead of adding `n`. One exception to the bound: while the ESP32-C6 LP core runs, it can be passed by up to 9 cycles, the rest of one LP-core instruction.
 
@@ -406,8 +420,17 @@ A page gives the firmware an SD card, and saves it back, with two calls.
 | `sd_attach(image, options)` | Put in an SD card holding `image`, a `Uint8Array` of whole 512-byte blocks. `options` are the words of `--sd` after the file name: `""` for the SDMMC slot (ESP32-P4, S3, S31), `"cs=3"` for an SPI bus of any chip, and `ro`, `slot=N`, `cd=PIN`. Before `load_firmware` the firmware boots with the card in; later the card is put in while it runs. Throws for an image under 512 KiB, on a chip with no SDMMC host when there is no `cs=`, and when a card is already in |
 | `sd_eject()` | Take the card out while the firmware runs: the slot answers as an empty one. Throws with no card in. `sd_attach` then puts a card in again |
 | `sd_image()` | The card's image as the firmware left it, a `Uint8Array`, or `undefined` with no card |
+| `nand_attach(image, options)` | Put a serial NAND flash on an SPI bus. `image` is a `Uint8Array` saved by `nand_image`, or an empty one for a blank device. `options` are the words of `--nand` after the file name, such as `"cs=23"`. Call it before `load_firmware`; the device stays through `restart` |
+| `nand_image()` | The NAND's image as the firmware left it, a `Uint8Array`, or `undefined` with no device. It is as long as the last page written needs |
 
 The card stays in through `restart()`. The firmware sees a card of the image's last whole 512 KiB, as with `--sd`.
+
+## Console stream
+
+`set_console(mode)` chooses the stream `run_batch` returns, as `--console`
+does: `"auto"` (the default), `"uart0"`, `"usb-jtag"` or `"usb-cdc"`. Use it
+when a firmware logs to two streams and every line shows twice. It throws
+for another word, and for `"usb-cdc"` on a chip with no USB-OTG port.
 
 ## Faults and firmware panics
 
@@ -472,9 +495,13 @@ www/
 ├── dht-demo.html       # Virtual parts demo: C3 firmware + a DHT22 timed on one wire (PARTS.md)
 ├── ws2812-demo.html    # Virtual parts demo: C3 firmware + a WS2812 strip driven by RMT (PARTS.md)
 ├── oled-demo.html      # Virtual parts demo: C3 firmware + an OLED screen the page draws (PARTS.md)
+├── mosaico/            # An ESP-Mosaico (ESP32-S31) with its parts round the screen, running Vibe Mode (its README.md)
 ├── camera-demo.html    # Virtual parts demo: S3 or P4 firmware + camera sensors on DVP and CSI (PARTS.md)
+├── hosted-demo.html    # Two chips: an ESP32-P4 host and its ESP32-C5 co-processor over ESP-Hosted (HOSTED.md)
 ├── cosim.js            # CosimPump: connects the emulator to each part's worker
 ├── part-worker.js      # Web Worker: runs one part, a WebAssembly module
+├── chip-worker.js      # Web Worker: runs one chip under a CosimPump, for a page with several
+├── sdio-bridge.js      # Joins one chip's SD/MMC host to another's SDIO slave (HOSTED.md)
 ├── vendor/
 │   └── esp_cosim_pb.js # JavaScript bindings for proto/esp_cosim.proto
 └── pkg/                # the emulator, as WebAssembly

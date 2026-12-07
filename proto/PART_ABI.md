@@ -922,6 +922,12 @@ An SPI master with the chip as its slave (`SpiMasterClaim`): its
 hosts refuse a part that claims one. A host processor attaches over
 `--cosim-tcp`.
 
+An SDIO bus, as the device on the chip's SD/MMC host (`SdioClaim`) or as the
+host of its SDIO slave (`SdioHostClaim`): the commands and their results have
+no route to a part, and both hosts refuse a part that claims either. A page
+joins two chips' SDIO with `www/sdio-bridge.js`; any other consumer attaches
+over `--cosim-tcp`.
+
 The clock (`TimeClaim`): a part is called by its host and has no `TimeWaiting`
 handed to it, so both hosts refuse a part that claims it. A simulator that
 steps the chip attaches over `--cosim-tcp`.
