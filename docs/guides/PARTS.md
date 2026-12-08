@@ -52,6 +52,8 @@ an IR remote.
 | OV2640 | a camera sensor on DVP (ESP32-S3, P4, S31), which can be shown a picture | [part](../../examples/parts/ov2640), [board](../../examples/boards/camera/README.md) |
 | OV5647 | a camera sensor on ESP32-P4's MIPI CSI link | [part](../../examples/parts/ov5647), [board](../../examples/boards/camera-p4/README.md) |
 | CO5300, CST9220, BQ27220 | the colour touch screen and the battery gauge of an ESP-Mosaico (ESP32-S31): a 480 x 480 AMOLED on QSPI read back through `part_render`, its touch panel and a fuel gauge on I2C | [screen](../../examples/parts/co5300), [touch](../../examples/parts/cst9220), [gauge](../../examples/parts/bq27220), [board](../../examples/boards/mosaico/README.md) |
+| DSI panel | a MIPI-DSI display on ESP32-P4 (1280 x 800 RGB565 by default), read back through `part_render` in one call | [part](../../examples/parts/dsi_panel), [board](../../examples/boards/dsi/README.md) |
+| GT911 touch | a GT911 capacitive touch controller on I2C (0x5D default, 0x14 alternate), read by the firmware's status/point poll | [part](../../examples/parts/gt911) |
 | Mosaico interaction module | a plug-in module found by its identity EEPROM, with two touch keys, a motion sensor and a light sensor | [part](../../examples/parts/mosaico_interact), [board](../../examples/boards/mosaico/README.md) |
 | ES8311, BMI270 | the audio codec and the motion sensor of an ESP-Mosaico: a speaker and a microphone on one I2S port, played and fed through `--part-wav` and `--part-wav-in`, and an accelerometer and gyroscope somebody tilts and shakes | [codec](../../examples/parts/es8311), [motion sensor](../../examples/parts/bmi270), [board](../../examples/boards/mosaico/README.md) |
 | SC101IOT | the camera sensor of an ESP-Mosaico's camera module, on the DVP bus: it sends the pictures it is shown, or colour bars | [part](../../examples/parts/sc101iot) |
@@ -459,6 +461,56 @@ channel or `--part-video camera=SRC`, or a page's webcam or test card through
 the worker's `video_in`
 ([Use parts in your own page](#use-parts-in-your-own-page)). A sensor in JPEG
 mode sends only the JPEG it was shown.
+
+### Wire a DSI display part
+
+A MIPI-DSI panel needs no pins at all: its lanes are the ESP32-P4's own
+pads, so the board entry is just the module, and the panel takes its size
+and pixel format from the firmware's `DpiFormat` once the firmware starts
+streaming:
+
+```json
+"display": { "module": "dsi_panel.wasm" }
+```
+
+Settings in `pins` are only the pre-boot hint, for a firmware that has not
+streamed yet: `W` / `H` (defaults 1280 / 800), `VC`, the DSI virtual
+channel (default 0), and `FORMAT` (`1` = RGB565_LE, `2` = BGR888, default
+1). The part defaults to on and awake, so a pure-DPI firmware that sends no
+display commands shows its picture as soon as the first frame lands; it
+still honours DCS `SLPIN` / `SLPOUT` and `DISPOFF` / `DISPON` when a
+firmware does send them. `part display render` returns one band per call —
+an 8-byte header (`first_row`, `row_count`, `width`, `height`) followed by
+`row_count * width * 4` RGBA bytes — a full 1280 x 800 screen in one call,
+then nothing while still; `part display input redraw` re-emits the static
+frame for a late-attaching viewer. One consumer per virtual channel: do not
+run `dsi-view` on VC 0 at the same time as this board. The
+[DSI board](../../examples/boards/dsi/README.md) runs
+[`dsi_panel`](../../examples/parts/dsi_panel/README.md).
+
+### Wire a GT911 touch part
+
+A GT911 touch controller sits on I2C and pulls its INT pin low for each new
+report. The board entry names its pads, and the panel size in touch units
+(defaults 1280 / 800) and the address (`0x5D` default, `0x14` alternate via
+the entry's `addr`):
+
+```json
+"touch": { "module": "gt911.wasm",
+           "pins": { "SCL": …, "SDA": …, "INT": … } }
+```
+
+The firmware polls status `0x814E` (bit 7 = data ready, low nibble = touch
+count), clears it by writing 0, then reads point 1 at `0x814F` (id, X lo/hi,
+Y lo/hi, size lo/hi) — the part models exactly that. A finger is put down,
+moved and lifted with `part touch input tap:X,Y` / `down:X,Y` / `move:X,Y` /
+`up` (the same colon/comma syntax as `cst9220`; no spaces, because
+`--control-tcp` splits on whitespace). INT is optional: leave it out on a
+board that polls.
+
+The DSI board does not wire a touch part yet: the Waveshare touch I2C pins,
+address, and INT/reset wiring are unverified, and the firmware's touch is
+disabled until the schematic confirms them.
 
 ### Built-in devices and wires
 

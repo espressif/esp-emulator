@@ -1,0 +1,262 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>DSI display demo — esp-emu</title>
+<!--
+  Virtual MIPI-DSI display in the browser: the Muse ESP32-P4 firmware runs
+  in `pkg/esp_emu.js`, `dsi_panel.wasm` renders it in `part-worker.js`, and
+  this page paints the part's RGBA bands onto a <canvas> with a zero-copy
+  ImageData view — no per-pixel JavaScript conversion, no copies when idle.
+
+  Lives in the unpacked `www/` folder of the release's
+  `esp-emu-<version>-wasm.tar.gz`, beside `pkg/esp_emu.js`, `cosim.js`,
+  `part-worker.js` and `vendor/esp_cosim_pb.js`. Put it there with:
+
+      tools/setup-dsi-web.sh /path/to/www
+
+  then `python3 serve.py 8080` in that folder and open
+  http://localhost:8080/dsi-demo.html. Drop any ESP32-P4 firmware `.bin`
+  onto the page (or pick one); the Muse bin is tried first as
+  `./open-solar-esp32-muse.bin` when it sits beside this page.
+-->
+<style>
+  html,body{margin:0;min-height:100%;background:#111;color:#ddd;font:14px/1.4 system-ui,sans-serif}
+  #bar{display:flex;gap:8px;align-items:center;padding:8px 12px;background:#1c1c1c;border-bottom:1px solid #333;flex-wrap:wrap}
+  #bar b{color:#fff}
+  button{background:#2a2a2a;color:#ddd;border:1px solid #555;border-radius:4px;padding:4px 10px;cursor:pointer}
+  button:hover{background:#3a3a3a}
+  button:disabled{opacity:.4;cursor:default}
+  #res{color:#9a9a9a}
+  #hud{margin-left:auto;font:12px/1.4 monospace;color:#cfcfcf;text-align:right}
+  #drop{margin:16px auto;max-width:640px;border:2px dashed #555;border-radius:8px;padding:24px;text-align:center;color:#aaa}
+  #drop.over{border-color:#0b5cad;color:#fff}
+  #wrap{display:flex;justify-content:center;padding:16px}
+  canvas{background:#000;max-width:100%;image-rendering:pixelated;touch-action:none}
+  #log{max-width:960px;margin:0 auto 16px;padding:8px 12px;background:#000;color:#9a9a9a;
+       font:12px/1.5 monospace;white-space:pre-wrap;max-height:240px;overflow:auto}
+</style>
+<div id="bar">
+  <b>dsi-demo</b>
+  <span id="res">no firmware yet</span>
+  <button id="run" disabled>Run</button>
+  <button id="shot" disabled>Screenshot</button>
+  <button id="reset" disabled>Reset</button>
+  <button id="redraw" disabled>Redraw</button>
+  <span id="hud"></span>
+</div>
+<div id="drop">Drop an ESP32-P4 firmware <b>.bin</b> here, or
+  <input type="file" id="file" accept=".bin"> — the Muse bin is tried first
+  as <code>./open-solar-esp32-muse.bin</code> when it sits beside this page.
+</div>
+<div id="wrap"><canvas id="screen" width="1280" height="800"></canvas></div>
+<pre id="log"></pre>
+<script type="module">
+import init, { WasmEmulator } from "./pkg/esp_emu.js";
+import { CosimPump } from "./cosim.js";
+
+const PART = "./dsi_panel.wasm";   // zero-config: no pins, size from DpiFormat
+const DEFAULT_FIRMWARE = "./open-solar-esp32-muse.bin";
+// Touch wiring (Phase 2): set once the Waveshare touch I2C pins are known
+// (PLAN.md Q1 — SDA/SCL, INT, address 0x5D vs 0x14, currently unverified).
+// Until then the pointer capture below posts nowhere by design.
+// const TOUCH_PINS = { SCL: 8, SDA: 9, INT: 10 }; // example shape only
+const TOUCH_PINS = null;
+
+const canvas = document.getElementById("screen");
+const ctx = canvas.getContext("2d");
+const resEl = document.getElementById("res");
+const hudEl = document.getElementById("hud");
+const logEl = document.getElementById("log");
+const dropEl = document.getElementById("drop");
+const runBtn = document.getElementById("run");
+const shotBtn = document.getElementById("shot");
+const resetBtn = document.getElementById("reset");
+const redrawBtn = document.getElementById("redraw");
+const log = (text) => { logEl.textContent += text.endsWith("\n") ? text : text + "\n"; };
+
+let W = 1280, H = 800;
+let fwBytes = null;        // the firmware, as dropped or fetched
+let emu = null, pump = null, worker = null, touchWorker = null; // set when TOUCH_PINS is set
+let inFlight = false, running = false, wasmReady = false;
+let bands = 0, bytesIn = 0, partFrames = 0;
+let winBands = 0, winBytes = 0, winFrames = 0;
+
+function resize(w, h) {
+  if (w === W && h === H) return;
+  W = w; H = h;
+  canvas.width = w; canvas.height = h;
+  resEl.textContent = w + "x" + h;
+}
+
+// Zero-copy band paint: the part already emits RGBA, so the ImageData is a
+// view over the worker's bytes — no copy, no per-pixel conversion.
+function paintBand(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, 8);
+  const firstRow = view.getUint16(0, true);
+  const count = view.getUint16(2, true);
+  const w = view.getUint16(4, true);
+  const h = view.getUint16(6, true);
+  if (count === 0 || w === 0 || h === 0) return;
+  resize(w, h);
+  const rgba = new Uint8ClampedArray(bytes.buffer, bytes.byteOffset + 8, count * w * 4);
+  ctx.putImageData(new ImageData(rgba, w, count), 0, firstRow);
+  bands++; winBands++;
+  bytesIn += bytes.byteLength; winBytes += bytes.byteLength;
+}
+
+// requestAnimationFrame with in-flight backpressure: at most one render
+// request outstanding, so a still screen queues nothing and a busy one
+// drains one band per frame.
+function requestRender() {
+  if (!running || inFlight || !worker) return;
+  inFlight = true;
+  worker.postMessage({ type: "render" });
+}
+function renderLoop() {
+  if (!running) return;
+  requestRender();
+  requestAnimationFrame(renderLoop);
+}
+
+async function startEmulation(bytes) {
+  stopEmulation();
+  if (!wasmReady) { await init(); wasmReady = true; }
+  emu = new WasmEmulator("esp32p4");
+  emu.load_default_rom();
+  emu.load_firmware(new Uint8Array(bytes)); // a Uint8Array, not an ArrayBuffer
+  worker = new Worker("./part-worker.js", { type: "module" });
+  worker.onmessage = (e) => {
+    const msg = e.data;
+    if (msg.type === "rendered") {
+      inFlight = false;
+      if (msg.bytes) paintBand(msg.bytes);
+    } else if (msg.type === "state" && msg.values) {
+      const f = parseInt(msg.values.frames, 10);
+      if (!isNaN(f)) { winFrames = f - partFrames; partFrames = f; }
+    } else if (msg.type === "ready") {
+      worker.postMessage({ type: "input", kind: "redraw" });
+    } else if (msg.type === "error") {
+      log("part error: " + msg.text);
+    } else if (msg.type === "loaded") {
+      log("part loaded: " + msg.name);
+    }
+  };
+  const chan = new MessageChannel();
+  const parts = { display: { port: chan.port1, worker } };
+  if (TOUCH_PINS) {
+    touchWorker = new Worker("./part-worker.js", { type: "module" });
+    touchWorker.onmessage = (e) => {
+      if (e.data.type === "error") log("touch part error: " + e.data.text);
+    };
+    const touchChan = new MessageChannel();
+    parts.touch = { port: touchChan.port1, worker: touchWorker };
+    touchWorker.postMessage({ type: "start", port: touchChan.port2, module: "./gt911.wasm",
+                              config: { pins: TOUCH_PINS } }, [touchChan.port2]);
+  }
+  pump = new CosimPump(emu, parts);
+  worker.postMessage({ type: "start", port: chan.port2, module: PART,
+                       config: { pins: {} } }, [chan.port2]);
+  // The chip is held at reset until the part attaches.
+  if (!(await pump.waitForDevice())) {
+    log("no part attached within 5 s");
+    return;
+  }
+  running = true;
+  pump.start(log, (err) => { log("emulator error: " + err); running = false; });
+  setButtons(true);
+  resEl.textContent = W + "x" + H + " — running";
+  requestAnimationFrame(renderLoop);
+  log("running " + PART + " — drop a new .bin to restart with it");
+}
+
+function stopEmulation() {
+  running = false;
+  inFlight = false;
+  if (pump) { try { pump.stop(); } catch { /* already stopped */ } pump = null; }
+  if (worker) { worker.terminate(); worker = null; }
+  if (touchWorker) { touchWorker.terminate(); touchWorker = null; }
+  setButtons(false);
+}
+
+function setButtons(on) {
+  shotBtn.disabled = resetBtn.disabled = redrawBtn.disabled = !on;
+  runBtn.disabled = !fwBytes;
+}
+
+function setFirmware(bytes, name) {
+  fwBytes = bytes;
+  setButtons(false);
+  runBtn.disabled = false;
+  log("firmware: " + name + " (" + bytes.byteLength + " bytes)");
+  dropEl.style.display = "none";
+}
+
+runBtn.onclick = () => { if (fwBytes) startEmulation(fwBytes); };
+resetBtn.onclick = () => { if (fwBytes) startEmulation(fwBytes); };
+redrawBtn.onclick = () => { if (worker) worker.postMessage({ type: "input", kind: "redraw" }); };
+shotBtn.onclick = () => {
+  canvas.toBlob((blob) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "dsi-" + new Date().toISOString().replace(/[:.]/g, "-") + ".png";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+};
+
+// HUD: rendered bands, emulated frame rate from the part's frame counter,
+// throughput. The part's state is polled once a second.
+setInterval(() => {
+  if (worker) worker.postMessage({ type: "state" });
+  hudEl.textContent = bands + " bands  " + winFrames + " emu fps  " +
+    (winBytes / 1024).toFixed(0) + " KB/s";
+  winBands = winBytes = winFrames = 0;
+}, 1000);
+
+// Drag-and-drop firmware, plus the file picker as a fallback.
+async function loadFile(file) {
+  setFirmware(new Uint8Array(await file.arrayBuffer()), file.name);
+  startEmulation(fwBytes);
+}
+dropEl.addEventListener("dragover", (e) => { e.preventDefault(); dropEl.classList.add("over"); });
+dropEl.addEventListener("dragleave", () => dropEl.classList.remove("over"));
+dropEl.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropEl.classList.remove("over");
+  if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+});
+document.getElementById("file").addEventListener("change", (e) => {
+  if (e.target.files.length) loadFile(e.target.files[0]);
+});
+
+// Pointer capture for Phase 2 touch: forwarded to the touch worker when
+// one is loaded (GT911); until then taps land nowhere by design.
+function panelPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(W - 1, Math.round((e.clientX - r.left) * W / r.width))),
+    y: Math.max(0, Math.min(H - 1, Math.round((e.clientY - r.top) * H / r.height))),
+  };
+}
+let pointerDown = false;
+canvas.addEventListener("pointerdown", (e) => {
+  pointerDown = true;
+  const p = panelPoint(e);
+  if (touchWorker) touchWorker.postMessage({ type: "input", kind: "down:" + p.x + "," + p.y });
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!pointerDown || !touchWorker) return;
+  const p = panelPoint(e);
+  touchWorker.postMessage({ type: "input", kind: "move:" + p.x + "," + p.y });
+});
+canvas.addEventListener("pointerup", (e) => {
+  pointerDown = false;
+  const p = panelPoint(e);
+  if (touchWorker) touchWorker.postMessage({ type: "input", kind: "up" });
+});
+
+// Try the Muse bin beside this page; otherwise wait for a drop.
+fetch(DEFAULT_FIRMWARE, { cache: "no-cache" }).then(async (r) => {
+  if (!r.ok) { log(DEFAULT_FIRMWARE + " not beside this page — drop a .bin to run"); return; }
+  setFirmware(new Uint8Array(await r.arrayBuffer()), DEFAULT_FIRMWARE);
+}).catch(() => log(DEFAULT_FIRMWARE + " not beside this page — drop a .bin to run"));
+</script>

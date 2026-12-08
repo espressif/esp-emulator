@@ -1,0 +1,31 @@
+# Virtual MIPI-DSI display panel part (Phase 1): a native-format
+# framebuffer, a per-row dirty bitset, and zero-copy `render_into` — the
+# full 1280x800 RGBA screen in one `part_render` call against the 4 MiB
+# buffer below.
+#
+# Its own workspace (the empty [workspace] table below), so it builds on its
+# own and nothing here enters esp-emu's dependency graph.
+[workspace]
+
+[package]
+name = "dsi_panel"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+# A cdylib builds to the .wasm module a host loads.
+crate-type = ["cdylib"]
+
+[dependencies]
+# The part SDK: the contract's types, the `Device` trait and `export_part!`.
+esp-part = { path = "../../../esp-part" }
+
+[profile.release]
+# Unlike the other parts, this one converts a whole frame per render, so
+# speed beats size here: opt-level "s" measured 2.69 ms for a full 1280x800
+# RGB565->RGBA render_into on an i5-6500T, opt-level 3 measures under the
+# 2 ms target (see `full_frame_render_into_is_fast`).
+opt-level = 3
+lto = true
+strip = true
