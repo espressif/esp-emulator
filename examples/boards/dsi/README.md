@@ -49,5 +49,20 @@ cp examples/parts/dsi_panel/target/wasm32-unknown-unknown/release/dsi_panel.wasm
 
 - One consumer per virtual channel: do not run `dsi-view` on VC 0 at the
   same time as this board — they will fight over the channel.
-- Touch is a separate part (`gt911`, Phase 2): add a `"touch"` entry to
-  this board once the firmware enables touch with real pins.
+## Touch (Phase 2)
+
+The board wires a [`gt911`](../../parts/gt911/README.md) part on the
+Waveshare ESP32-P4 shared internal I2C bus (SDA GPIO7, SCL GPIO8, address
+`0x5D` default, no INT — the driver polls). Tap it from the control
+channel:
+
+```sh
+printf 'part touch input tap:640,400\npart touch state\n' | nc -N 127.0.0.1 5556
+```
+
+Expect `touched=true x=640 y=400` while the finger is down. `dsi-live.py`
+forwards pointer taps with `--touch-part touch`. The pins come from
+Waveshare's BSPs and board docs, not yet confirmed against the exact board
+SKU (PLAN.md Q1), and the shipped Muse firmware keeps touch disabled —
+end-to-end taps need a test firmware build with touch enabled on those
+pins (see `examples/parts/gt911/README.md`).

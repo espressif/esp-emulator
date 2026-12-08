@@ -55,11 +55,14 @@ import { CosimPump } from "./cosim.js";
 
 const PART = "./dsi_panel.wasm";   // zero-config: no pins, size from DpiFormat
 const DEFAULT_FIRMWARE = "./open-solar-esp32-muse.bin";
-// Touch wiring (Phase 2): set once the Waveshare touch I2C pins are known
-// (PLAN.md Q1 — SDA/SCL, INT, address 0x5D vs 0x14, currently unverified).
-// Until then the pointer capture below posts nowhere by design.
-// const TOUCH_PINS = { SCL: 8, SDA: 9, INT: 10 }; // example shape only
-const TOUCH_PINS = null;
+// Touch wiring (Phase 2): GT911 on the Waveshare ESP32-P4 shared internal
+// I2C bus, SDA=GPIO7 / SCL=GPIO8, address 0x5D (default; 0x14 alternate).
+// No INT: the Waveshare boards do not route GT911 INT/RST, the driver polls
+// (see waveshareteam ESP32-P4 BSPs + docs.waveshare.com ESP32-P4-NANO-WIFI6-DB).
+// Still hardware-unverified against the exact board SKU (PLAN.md Q1);
+// the shipped Muse firmware keeps touch disabled and only a test build
+// enables it, so a tap here is end-to-end only against that test build.
+const TOUCH_PINS = { SCL: 8, SDA: 7 };
 
 const canvas = document.getElementById("screen");
 const ctx = canvas.getContext("2d");

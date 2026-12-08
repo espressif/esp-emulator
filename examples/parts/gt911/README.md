@@ -26,14 +26,19 @@ clearing. Unmodelled registers read zeros.
 | `W` / `H` | 1280 / 800 | Panel size in touch units; coordinates clamp to it |
 | `addr` | `0x5D` | I2C address (`0x14` alternate, via the board entry's `addr`) |
 
-Board entry (once the Waveshare touch I2C pins are known — PLAN.md Q1,
-currently unverified, so the entry is **not** in `examples/boards/dsi/`
-yet):
+Board entry (`examples/boards/dsi/board.json`):
 
 ```json
 "touch": { "module": "gt911.wasm",
-           "pins": { "SCL": …, "SDA": …, "INT": … } }
+           "pins": { "SCL": 8, "SDA": 7 } }
 ```
+
+SDA GPIO7 / SCL GPIO8 is the Waveshare ESP32-P4 shared internal I2C bus
+(ES8311 codec, GT911, backlight controller, camera SCCB), address `0x5D`
+default. No `INT`: the Waveshare boards do not route GT911 INT/RST, so the
+driver polls — the part only pulses INT when a board wires it. The pins are
+from Waveshare's BSPs and board docs, not yet confirmed against the exact
+board SKU (PLAN.md Q1).
 
 ## Inputs
 
@@ -51,9 +56,10 @@ report, and again every 16 ms while a finger stays down.
 
 More than one simultaneous finger (the GT911 tracks up to five; this part
 reports one), the config / version / product-ID registers, and the reset
-pin. The firmware's touch is currently disabled (pins unverified), so
-end-to-end touch cannot be verified until the Waveshare schematic confirms
-the I2C pins, address, and INT/reset wiring.
+pin. End-to-end touch is verified only against a test firmware build with
+touch enabled on SDA GPIO7 / SCL GPIO8 — the shipped firmware keeps touch
+disabled until the pins are confirmed against the exact board SKU
+(PLAN.md Q1).
 
 ## Build and test
 

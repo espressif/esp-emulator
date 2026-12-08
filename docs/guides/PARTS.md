@@ -508,9 +508,14 @@ moved and lifted with `part touch input tap:X,Y` / `down:X,Y` / `move:X,Y` /
 `--control-tcp` splits on whitespace). INT is optional: leave it out on a
 board that polls.
 
-The DSI board does not wire a touch part yet: the Waveshare touch I2C pins,
-address, and INT/reset wiring are unverified, and the firmware's touch is
-disabled until the schematic confirms them.
+The DSI board wires it on the Waveshare ESP32-P4 shared internal I2C bus
+(SDA GPIO7, SCL GPIO8, address `0x5D` default) with no INT pin — the
+Waveshare boards do not route GT911 INT/RST, so the driver polls. Those pins
+come from Waveshare's own BSPs and board docs (shared bus for the ES8311
+codec, GT911, backlight controller and camera SCCB), not from the exact
+board SKU, which is still unverified (PLAN.md Q1), and the shipped Muse
+firmware keeps touch disabled: end-to-end taps are verified only against a
+test firmware build with touch enabled on those pins.
 
 ### Built-in devices and wires
 
