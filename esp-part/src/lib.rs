@@ -45,25 +45,27 @@ pub mod proto {
 }
 
 pub use proto::{
-    bus_request, claim, emulator_message::Payload, AnalogClaim, AnalogDrive, AnalogWave, BusOp, BusReply,
-    BusRequest, CamFrame, Claim, CsiClaim, CsiFormat, DvpClaim, DvpFormat, EmulatorMessage, EnClaim, EnDrive,
-    GpioClaim, GpioDrive, GpioEdges, I2cClaim, I2cTransaction, I2sClaim, I2sFormat, I2sIn, I2sOut, PartConfig,
-    PartState, PulseDrive, PwmState, Register, SpiClaim, SpiTransfer, UartClaim, UartRx, UartTx, VideoFormat,
+    bus_request, claim, dsi_event, emulator_message::Payload, AnalogClaim, AnalogDrive, AnalogWave, BusOp,
+    BusReply, BusRequest, CamFrame, Claim, CsiClaim, CsiFormat, DpiFormat, DpiPixelFormat, DpiRows, DsiClaim,
+    DsiCommand, DsiEvent, DvpClaim, DvpFormat, EmulatorMessage, EnClaim, EnDrive, GpioClaim, GpioDrive,
+    GpioEdges, I2cClaim, I2cTransaction, I2sClaim, I2sFormat, I2sIn, I2sOut, PartConfig, PartState, PulseDrive,
+    PwmState, Register, SpiClaim, SpiTransfer, UartClaim, UartRx, UartTx, VideoFormat,
 };
 pub use proto::{CanFrame, TwaiBus, TwaiClaim, TwaiRx, TwaiTx};
 
 /// What a part's `lib.rs` needs.
 pub mod prelude {
     pub use crate::proto::{
-        bus_request, claim, BusOp, BusReply, BusRequest, Claim, CsiFormat, DvpFormat, EmulatorMessage, GpioClaim,
-        GpioDrive, I2cClaim, I2cTransaction, I2sClaim, I2sFormat, PartConfig, PwmState, Register, SpiClaim,
-        SpiTransfer, UartClaim, VideoFormat,
+        bus_request, claim, dsi_event, BusOp, BusReply, BusRequest, Claim, CsiFormat, DpiFormat, DpiPixelFormat,
+        DpiRows, DsiClaim, DsiCommand, DsiEvent, DvpFormat, EmulatorMessage, GpioClaim, GpioDrive, I2cClaim,
+        I2cTransaction, I2sClaim, I2sFormat, PartConfig, PwmState, Register, SpiClaim, SpiTransfer, UartClaim,
+        VideoFormat,
     };
     pub use crate::proto::{CanFrame, TwaiBus};
     pub use crate::{can_bus, can_send};
     pub use crate::{
-        analog, audio, camera, csi, drive, drive_en, drives, dvp, en, hold, i2s, play, reads_edges, reads_pwm,
-        samples, serial, set_value, transmit, watches, wave, Device, State,
+        analog, audio, camera, csi, drive, drive_en, drives, dsi, dvp, en, hold, i2s, play, reads_edges,
+        reads_pwm, samples, serial, set_value, transmit, watches, wave, Device, State,
     };
 }
 
@@ -165,6 +167,14 @@ pub fn csi() -> Claim {
     Claim { what: Some(claim::What::Csi(CsiClaim {})) }
 }
 
+/// The claim to be the MIPI-DSI panel on virtual channel `vc`.
+/// The chip has one DSI host and its lanes are dedicated pads, so it names none.
+/// A DSI part must be exported with `buffer >= 131072` or the host refuses it
+/// at load. (Phase 0 spike / Phase 1 scaffolding for the virtual DSI display.)
+pub fn dsi(virtual_channel: u32) -> Claim {
+    Claim { what: Some(claim::What::Dsi(DsiClaim { virtual_channel })) }
+}
+
 /// The component a part models. Each method is one call of
 /// `proto/PART_ABI.md`, with the bytes already decoded; the ones a device
 /// has no use for are left at their defaults.
@@ -185,11 +195,12 @@ pub trait Device: Default {
     /// claims a serial line ([`serial`]) and implements
     /// [`on_uart`](Self::on_uart), reads a pin as PWM ([`reads_pwm`]) and
     /// implements [`on_pwm`](Self::on_pwm), follows the chip's EN pin and
-    /// implements [`on_en`](Self::on_en), or claims an I2S data pad
+    /// implements [`on_en`](Self::on_en), claims an I2S data pad
     /// ([`i2s`]) and implements [`on_i2s_format`](Self::on_i2s_format) and, if
-    /// it listens, [`on_i2s_out`](Self::on_i2s_out). Left `false`,
-    /// `part_on_message` decodes nothing, which keeps the message decoder out
-    /// of a part that is sent no messages.
+    /// it listens, [`on_i2s_out`](Self::on_i2s_out), or claims a DSI panel
+    /// ([`dsi`]) and implements [`on_dsi_event`](Self::on_dsi_event).
+    /// Left `false`, `part_on_message` decodes nothing, which keeps the
+    /// message decoder out of a part that is sent no messages.
     const ON_MESSAGE: bool = false;
 
     /// Where the board wired the part, by the part's own pin names, and what
@@ -291,6 +302,11 @@ pub trait Device: Default {
     /// data lanes it listens on, and its capture session.
     fn on_csi_format(&mut self, _format: &CsiFormat, _at_ns: u64) {}
 
+    /// What the MIPI-DSI host ([`dsi`]) sends the panel on the virtual
+    /// channel it claimed: a `DsiCommand`, a `DpiFormat`, or `DpiRows`.
+    /// (Phase 0 spike / Phase 1 scaffolding for the virtual DSI display.)
+    fn on_dsi_event(&mut self, _event: &DsiEvent, _at_ns: u64) {}
+
     /// Somebody interacted with the part: `"press"`, `"warmer"`,
     /// `"set:temperature=30.5"` ([`set_value`]). The names are the part's
     /// own; one it does not have is ignored. Not told the time: a device
@@ -311,6 +327,25 @@ pub trait Device: Default {
     /// the buffer [`export_part!`] gives the part.
     fn render(&mut self) -> Option<&[u8]> {
         None
+    }
+
+    /// Write the picture directly into the part's shared buffer, returning
+    /// its length in bytes (0 for nothing new). Defaults to copying from
+    /// [`render`](Self::render). A part with a large picture (a display)
+    /// overrides this to write straight into `buf` with zero shadow
+    /// allocation and zero extra memcpy, and gets `buf.len()` as its band
+    /// budget. Mirrors [`audio_out`](Self::audio_out).
+    fn render_into(&mut self, buf: &mut [u8]) -> usize {
+        let Some(picture) = self.render() else { return 0 };
+        let len = picture.len();
+        assert!(
+            len <= buf.len(),
+            "{}: a {len}-byte picture does not fit its {}-byte buffer",
+            Self::NAME,
+            buf.len()
+        );
+        buf[..len].copy_from_slice(picture);
+        len
     }
 
     /// What the device asks to be shown, for whatever feeds it pictures: a
@@ -1057,6 +1092,7 @@ impl<D: Device, const N: usize> Part<D, N> {
             Some(Payload::I2sOut(o)) => self.device.on_i2s_out(&o.pcm, msg.sim_time_ns),
             Some(Payload::DvpFormat(f)) => self.device.on_dvp_format(&f, msg.sim_time_ns),
             Some(Payload::CsiFormat(f)) => self.device.on_csi_format(&f, msg.sim_time_ns),
+            Some(Payload::DsiEvent(e)) => self.device.on_dsi_event(&e, msg.sim_time_ns),
             Some(Payload::TwaiBus(bus)) => self.device.on_can_bus(&bus),
             Some(Payload::TwaiTx(tx)) => {
                 if let Some(frame) = tx.frame.as_ref() {
@@ -1110,12 +1146,12 @@ impl<D: Device, const N: usize> Part<D, N> {
 
     /// `part_render`: the device's bytes, as they are. A picture that does
     /// not fit is the device's bug, and a trap names the part, as for a
-    /// message.
+    /// message. Written through [`Device::render_into`], so a device that
+    /// overrides it writes straight into the shared buffer.
     pub fn render(&mut self) -> i32 {
-        let Some(picture) = self.device.render() else { return 0 };
-        let len = picture.len();
+        let Self { buffer, device } = self;
+        let len = device.render_into(&mut buffer[..]);
         assert!(len <= N, "{}: a {len}-byte picture does not fit its {N}-byte buffer", D::NAME);
-        self.buffer[..len].copy_from_slice(picture);
         len as i32
     }
 
@@ -1457,6 +1493,36 @@ mod tests {
         part.device.on_input("on");
         assert_eq!(part.render(), 1);
         assert_eq!(part.buffer[0], 0xff);
+    }
+
+    /// A display: writes its picture straight into the shared buffer
+    /// instead of returning a slice for `Part::render` to copy.
+    #[derive(Default)]
+    struct Direct {
+        drawn: bool,
+    }
+
+    impl Device for Direct {
+        const NAME: &'static str = "direct";
+        fn configure(&mut self, _: &PartConfig) {}
+        fn claims(&self) -> Vec<Claim> {
+            Vec::new()
+        }
+        fn render_into(&mut self, buf: &mut [u8]) -> usize {
+            if std::mem::replace(&mut self.drawn, true) {
+                return 0;
+            }
+            buf[..4].copy_from_slice(&[1, 2, 3, 4]);
+            4
+        }
+    }
+
+    #[test]
+    fn render_into_writes_straight_into_the_shared_buffer() {
+        let mut part = Part::<Direct, 8>::default();
+        assert_eq!(part.render(), 4);
+        assert_eq!(&part.buffer[..4], &[1, 2, 3, 4]);
+        assert_eq!(part.render(), 0, "nothing new");
     }
 
     /// A codec: hears what it is fed and makes it back as its sound, at 8 kHz.
@@ -1834,6 +1900,60 @@ mod tests {
         }
         assert_eq!(part.device.dvp, Some((true, 2, 5)));
         assert_eq!(part.device.csi, Some((true, 2, 6)));
+    }
+
+    #[test]
+    fn a_dsi_panel_is_told_its_events() {
+        // Phase 0 spike: the DSI claim + dispatch, done early.
+        #[derive(Default)]
+        struct Probe {
+            formats: u64,
+            rows: u64,
+            commands: u64,
+        }
+        impl Device for Probe {
+            const NAME: &'static str = "dsi-probe";
+            const ON_MESSAGE: bool = true;
+            fn configure(&mut self, _: &PartConfig) {}
+            fn claims(&self) -> Vec<Claim> {
+                vec![dsi(0)]
+            }
+            fn on_dsi_event(&mut self, event: &DsiEvent, _at_ns: u64) {
+                match &event.what {
+                    Some(dsi_event::What::Format(_)) => self.formats += 1,
+                    Some(dsi_event::What::Rows(_)) => self.rows += 1,
+                    Some(dsi_event::What::Command(_)) => self.commands += 1,
+                    None => {}
+                }
+            }
+        }
+        let mut part = Part::<Probe, 131072>::default();
+        let n = part.register() as usize;
+        let reg = Register::decode(&part.buffer[..n]).unwrap();
+        assert_eq!(reg.claims, [Claim { what: Some(claim::What::Dsi(DsiClaim { virtual_channel: 0 })) }]);
+        for (t, what) in [
+            (
+                5,
+                dsi_event::What::Format(DpiFormat {
+                    streaming: true,
+                    width: 1280,
+                    height: 800,
+                    format: DpiPixelFormat::Rgb565Le as i32,
+                }),
+            ),
+            (
+                6,
+                dsi_event::What::Rows(DpiRows { frame: 1, y: 0, rows: 2, pixels: vec![0; 5120] }),
+            ),
+            (7, dsi_event::What::Command(DsiCommand { dt: 0x05, data: vec![0x11, 0] })),
+        ] {
+            let n = part.write(&EmulatorMessage {
+                sim_time_ns: t,
+                payload: Some(Payload::DsiEvent(DsiEvent { what: Some(what) })),
+            });
+            part.on_message(n);
+        }
+        assert_eq!((part.device.formats, part.device.rows, part.device.commands), (1, 1, 1));
     }
 
     #[test]
