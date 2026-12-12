@@ -1,12 +1,21 @@
 # Runs on every published release: installs that release's esp-emu, builds
 # test_apps/smoke against the ESP-IDF master docker image and runs it per chip.
+# Pull requests that change this workflow, the installer, or the smoke app
+# run the same job against the latest published esp-emu. Other test_apps are
+# not part of this gate. The chip matrix is ALL_CHIPS from run_smoke.sh.
 # Source of truth is the esp-emulator source repo (mirror/.github/workflows);
 # scripts/publish-release.sh copies it here together with test_apps/.
-name: Release smoke test
+name: Smoke test
 
 on:
   release:
     types: [published]
+  pull_request:
+    paths:
+      - ".github/workflows/smoke.yml"
+      - "install.sh"
+      - "test_apps/run_smoke.sh"
+      - "test_apps/smoke/**"
   workflow_dispatch:
     inputs:
       version:
@@ -15,17 +24,38 @@ on:
         default: ""
 
 jobs:
-  smoke:
+  chips:
     # Only an emulator release (tag vX.Y.Z); esp-emu-relay's own releases
-    # (relay-vX.Y.Z) have no esp-emu to test.
+    # (relay-vX.Y.Z) have no esp-emu to test. Skipping this job skips smoke.
     if: ${{ github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v') }}
     runs-on: ubuntu-latest
+    name: Get supported chips
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: list
+        run: |
+          set -euo pipefail
+          matrix="$(test_apps/run_smoke.sh --list-chips | jq -R . | jq -s -c .)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "chips: $matrix"
+
+  smoke:
+    needs: chips
+    runs-on: ubuntu-latest
+    name: Run smoke test for ${{ matrix.chip }}
     strategy:
       fail-fast: false
       matrix:
-        chip: [esp32c3, esp32c5, esp32c6, esp32h2, esp32p4, esp32s3, esp32s31]
+        chip: ${{ fromJson(needs.chips.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install esp-emu
         env:

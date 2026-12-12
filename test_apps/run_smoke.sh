@@ -14,6 +14,7 @@
 #   test_apps/run_smoke.sh [--esp-emu PATH] [--chips esp32c3,esp32c6,...]
 #                          [--idf-docker IMAGE | --idf-path DIR]
 #                          [--timeout SECS] [--out DIR]
+#                          [--list-chips]
 #
 # Defaults: esp-emu from PATH ($ESP_EMU), docker image espressif/idf:latest
 # ($ESP_EMU_IDF_DOCKER; $IDF_PATH is used instead when set and no image is
@@ -59,7 +60,10 @@ while [[ $# -gt 0 ]]; do
         --idf-path)   IDF_DIR="$2"; IMAGE=""; shift 2 ;;
         --timeout)    TIMEOUT="$2"; shift 2 ;;
         --out)        OUT="$2"; shift 2 ;;
-        -h|--help)    sed -n '2,25p' "$0"; exit 0 ;;
+        --list-chips)
+            printf '%s\n' "${ALL_CHIPS[@]}"
+            exit 0 ;;
+        -h|--help)    sed -n '2,26p' "$0"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
