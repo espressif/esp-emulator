@@ -127,12 +127,8 @@ impl Device for Eeprom93c46 {
             ..Default::default()
         };
         let mut claims = vec![Claim { what: Some(claim::What::Spi(spi)) }];
-        if let Some(do_) = self.do_ {
-            claims.push(drives(1 << do_));
-        }
-        if let Some(cs) = self.cs {
-            claims.push(watches(1 << cs));
-        }
+        claims.extend(self.do_.and_then(drives_pin));
+        claims.extend(self.cs.and_then(watches_pin));
         claims
     }
 
@@ -140,7 +136,7 @@ impl Device for Eeprom93c46 {
     /// for busy; rising again, it is read, and DO goes high tWC later.
     fn on_pins(&mut self, levels: u64, now_ns: u64) {
         let Some(cs) = self.cs else { return };
-        let high = levels >> cs & 1 != 0;
+        let Some(high) = levels.checked_shr(cs).map(|l| l & 1 != 0) else { return };
         match self.cycle {
             Cycle::Written if !high => {
                 self.cycle = Cycle::Busy;
@@ -386,5 +382,17 @@ mod tests {
         chip.on_bus(&transfer(WRITE | 3, b"x", 0));
         chip.on_input("erase");
         assert_eq!(read(&mut chip, 3, 1), [0xFF]);
+    }
+
+    #[test]
+    fn its_chip_select_and_busy_line_on_nets_claim_no_pad() {
+        let mut chip = Eeprom93c46::default();
+        let pins = [(CS.to_string(), 64), (SK.to_string(), 11), (DI.to_string(), 12), (DO.to_string(), 65)].into();
+        chip.configure(&PartConfig { pins, ..Default::default() });
+        assert!(chip.claims().iter().all(|c| !matches!(c.what, Some(claim::What::Gpio(_)))));
+        // GPIO 0 falling, the bit a shift by 64 wraps to, is not the chip select.
+        chip.cycle = Cycle::Written;
+        chip.on_pins(0, 1_000);
+        assert!(matches!(chip.cycle, Cycle::Written));
     }
 }

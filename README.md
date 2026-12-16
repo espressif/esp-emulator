@@ -60,12 +60,12 @@ An ESP-Mosaico board (ESP32-S31) in a browser tab, running its unchanged firmwar
 |------|-----|-----------------|:---------:|
 | ESP32 | Xtensa LX6 ×2 | Wi-Fi · Bluetooth LE | ✅ |
 | ESP32-C3 | RV32IMC | Wi-Fi · Bluetooth LE | ✅ |
-| ESP32-C5 | RV32IMAC | Wi-Fi · Bluetooth LE | ✅ |
+| ESP32-C5 | RV32IMAC | Wi-Fi · Bluetooth LE · Thread | ✅ |
 | ESP32-C6 | RV32IMAC + LP core | Wi-Fi · Bluetooth LE · Thread | ✅ |
 | ESP32-H2 | RV32IMAC | Bluetooth LE · Thread | ✅ |
 | ESP32-P4 | RV32IMAFC ×2 | — | ✅ |
 | ESP32-S3 | Xtensa LX7 ×2 | Wi-Fi · Bluetooth LE | ✅ |
-| ESP32-S31 | RV32IMAFC ×2 | Wi-Fi · Bluetooth LE | ✅ |
+| ESP32-S31 | RV32IMAFC ×2 + LP core | Wi-Fi · Bluetooth LE · Thread | ✅ |
 <!-- chip-list:end -->
 
 Every chip boots its real ROM and bootloader. ESP32-P4 has no radio and gets Wi-Fi through [ESP-Hosted](docs/guides/HOSTED.md). The **[support matrix](docs/guides/FEATURES.md#support-matrix)** shows which peripherals work on each chip and which are not emulated yet.
@@ -79,7 +79,7 @@ Every chip boots its real ROM and bootloader. ESP32-P4 has no radio and gets Wi-
 | [Command line](docs/guides/CLI.md) | every flag; flash size, PSRAM, SD card, chip revision |
 | [Networking](docs/guides/NETWORKING.md) | Wi-Fi, Ethernet, and how the firmware connects to your network |
 | [Bluetooth LE](docs/guides/BLE.md) | virtual controllers and Linux adapters |
-| [Thread](docs/guides/THREAD.md) | OpenThread on ESP32-C6 and H2 |
+| [Thread](docs/guides/THREAD.md) | OpenThread on ESP32-C5, C6, H2 and S31 |
 | [Matter](docs/guides/MATTER.md) · [RainMaker](docs/guides/RAINMAKER.md) · [ESP-Hosted](docs/guides/HOSTED.md) | step-by-step setups |
 | [Flashing](docs/guides/FLASHING.md) | esptool, espefuse and `idf.py flash` over a socket |
 | [Host interfaces](docs/guides/HOST-INTERFACES.md) | console input, UART bridges, host control, tracing, co-simulation |

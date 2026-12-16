@@ -98,19 +98,21 @@ impl Device for Watchdog {
     const ON_MESSAGE: bool = true;
 
     fn configure(&mut self, config: &PartConfig) {
-        self.wdi = config.pins.get(WDI).copied();
+        // On a net from 64 up, unconnected: the part reads a level only
+        // from a chip pin.
+        self.wdi = config.pins.get(WDI).copied().filter(|&p| p < 64);
         self.on_en = config.en_pins.iter().any(|p| p == RESET);
     }
 
     fn claims(&self) -> Vec<Claim> {
         // Every edge of WDI at its own time: the window is measured from it.
-        let wdi = self.wdi.map(|pin| watches(1 << pin));
+        let wdi = self.wdi.and_then(watches_pin);
         wdi.into_iter().chain(self.on_en.then(en)).collect()
     }
 
     fn on_pins(&mut self, levels: u64, now_ns: u64) {
         let Some(pin) = self.wdi else { return };
-        let level = levels >> pin & 1 == 1;
+        let Some(level) = levels.checked_shr(pin).map(|l| l & 1 == 1) else { return };
         let was = self.level.replace(level);
         // A reset lets WDI go: the level it reports is not an edge, and the
         // time before it is no measure of the time since.
@@ -326,5 +328,20 @@ mod tests {
         w.on_pins(u64::MAX, 0);
         assert!((0..2 * STARTUP_NS).step_by(MS as usize).all(|t| w.poll(t).is_none()));
         assert_eq!(w.state().unwrap().get("resets"), Some("1"), "and watches again after its reset time");
+    }
+
+    #[test]
+    fn on_a_net_its_wdi_is_as_unwired() {
+        let mut w = Watchdog::default();
+        w.configure(&PartConfig {
+            pins: [(WDI.to_string(), 64)].into(),
+            en_pins: vec![RESET.to_string()],
+            ..Default::default()
+        });
+        assert_eq!(w.claims(), [en()], "no watch for a pin from 64 up");
+        // GPIO 0 moving, the bit a shift by 64 wraps to, is no kick.
+        w.on_pins(u64::MAX, 0);
+        w.on_pins(0, 1_000);
+        assert_eq!(w.level, None);
     }
 }

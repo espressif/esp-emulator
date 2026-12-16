@@ -206,7 +206,9 @@ impl Device for Es8311 {
     fn configure(&mut self, config: &PartConfig) {
         let pin = |name: &str| config.pins.get(name).copied();
         (self.scl, self.sda) = (pin(SCL), pin(SDA));
-        (self.dsdin, self.asdout, self.pa) = (pin(DSDIN), pin(ASDOUT), pin(PA));
+        // PA on a net from 64 up is unconnected: the part reads a level only
+        // from a chip pin.
+        (self.dsdin, self.asdout, self.pa) = (pin(DSDIN), pin(ASDOUT), pin(PA).filter(|&p| p < 64));
         self.addr = if config.addr == 0 { DEFAULT_ADDR } else { config.addr };
     }
 
@@ -221,8 +223,8 @@ impl Device for Es8311 {
 
     fn on_pins(&mut self, levels: u64, now_ns: u64) {
         self.at(now_ns);
-        if let Some(pa) = self.pa {
-            self.pa_high = levels >> pa & 1 == 1;
+        if let Some(pa) = self.pa.and_then(|pa| levels.checked_shr(pa)) {
+            self.pa_high = pa & 1 == 1;
         }
     }
 
@@ -478,5 +480,16 @@ mod tests {
         c.on_pins(0, 1_000);
         assert_eq!((c.audio_rate(false), c.audio_rate(true)), (0, 0));
         assert!(c.poll(2_000).is_none());
+    }
+
+    #[test]
+    fn on_a_net_its_amplifier_enable_is_as_unwired() {
+        let mut c = Es8311::default();
+        let pins = [(SCL, 3), (SDA, 56), (DSDIN, 52), (ASDOUT, 40), (PA, 64)];
+        let pins = pins.iter().map(|(n, p)| (n.to_string(), *p)).collect();
+        c.configure(&PartConfig { pins, addr: 0x19, ..Default::default() });
+        // GPIO 0 low, the bit a shift by 64 wraps to, switches nothing off.
+        c.on_pins(0, 0);
+        assert!(c.amplifier_on());
     }
 }

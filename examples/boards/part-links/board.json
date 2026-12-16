@@ -1,0 +1,22 @@
+{
+  "parts": {
+    "knob": { "module": "potentiometer.wasm", "pins": { "W": 1 } },
+    "adc": { "module": "ads1115.wasm", "pins": { "SCL": 6, "SDA": 5, "A0": 1 } },
+    "b1": { "module": "pushbutton.wasm", "pins": { "A": 4 } },
+    "b2": { "module": "pushbutton.wasm", "pins": { "A": 4 } },
+    "mux": { "module": "tca9548a.wasm", "pins": { "SCL": 6, "SDA": 5, "SC0": 65, "SD0": 64, "SC1": 67, "SD1": 66 } },
+    "t0": { "module": "sht31.wasm", "pins": { "SCL": 65, "SDA": 64 } },
+    "t1": { "module": "sht31.wasm", "pins": { "SCL": 67, "SDA": 66 } },
+    "sr1": { "module": "hc595.wasm", "pins": { "SER": 11, "SRCLK": 12, "RCLK": 10, "QH_OUT": 68 } },
+    "sr2": { "module": "hc595.wasm", "pins": { "SER": 68, "SRCLK": 12, "RCLK": 10 } }
+  },
+  "wires": [
+    { "type": "net", "net": 1, "parts": ["knob", "adc"] },
+    { "type": "net", "net": 64, "parts": ["mux", "t0"] },
+    { "type": "net", "net": 65, "parts": ["mux", "t0"] },
+    { "type": "net", "net": 66, "parts": ["mux", "t1"] },
+    { "type": "net", "net": 67, "parts": ["mux", "t1"] },
+    { "type": "net", "net": 68, "parts": ["sr1", "sr2"] },
+    { "type": "pads", "pads": [17, 16] }
+  ]
+}

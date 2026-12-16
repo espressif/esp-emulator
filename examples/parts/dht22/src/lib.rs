@@ -130,13 +130,14 @@ impl Device for Dht22 {
     /// `DATA`: driven for the reply, and watched for the host's start pulse
     /// at the time each edge happens.
     fn claims(&self) -> Vec<Claim> {
-        self.data.map(|pin| vec![drives(1 << pin), watches(1 << pin)]).unwrap_or_default()
+        self.data.map(|pin| drives_pin(pin).into_iter().chain(watches_pin(pin)).collect()).unwrap_or_default()
     }
 
     fn on_pins(&mut self, levels: u64, now_ns: u64) {
         self.clock(now_ns);
         let Some(pin) = self.data else { return };
-        let high = levels >> pin & 1 == 1;
+        // A net from 64 up has no bit here: no start pulse reaches it.
+        let Some(high) = levels.checked_shr(pin).map(|l| l & 1 == 1) else { return };
         // The first word is where the line rests, not an edge.
         let Some(was) = self.line.replace(high) else { return };
         if was == high || now_ns < self.busy_until {
@@ -315,5 +316,17 @@ mod tests {
         let mut d = wired();
         let released = ask(&mut d, u64::MAX / 2, 2_000_000);
         assert!(d.poll(released).unwrap().encoded_len() < 512);
+    }
+
+    #[test]
+    fn on_a_net_it_claims_nothing_and_no_pad_starts_it() {
+        let mut d = Dht22::default();
+        d.configure(&PartConfig { pins: [(DATA.to_string(), 64)].into(), ..Default::default() });
+        assert!(d.claims().is_empty(), "a net from 64 up has no bit to claim");
+        // GPIO 0 low for 2 ms, the bit a shift by 64 wraps to: no start pulse.
+        d.on_pins(u64::MAX, 0);
+        d.on_pins(0, 1_000);
+        d.on_pins(u64::MAX, 2_001_000);
+        assert_eq!((d.line, d.reply_at), (None, None));
     }
 }

@@ -100,7 +100,7 @@ message EmulatorMessage {
     Register register = 4;         // consumer -> emu
     RegisterAck register_ack = 5;  // emu -> consumer
 
-    // consumer -> emu, on ROUTER.
+    // consumer -> emu, on ROUTER; emu -> consumer on a net. See GpioDrive.
     GpioDrive gpio_drive = 6;
 
     // A transaction the guest waits on, on ROUTER both ways. See BusRequest.
@@ -116,14 +116,16 @@ message EmulatorMessage {
 
     // The waveform on a pad, on ROUTER. See PwmState.
     PwmState pwm_state = 12;  // emu -> consumer
+    // A PWM waveform a consumer drives on a net, on ROUTER. See PwmDrive.
+    PwmDrive pwm_drive = 53;  // consumer -> emu; emu -> consumer on a net
 
     // A voltage on an analog pad, on ROUTER. See AnalogClaim.
-    AnalogDrive analog_drive = 13;  // consumer -> emu
+    AnalogDrive analog_drive = 13;  // consumer -> emu; emu -> consumer on a net
     // Voltages on an analog pad one period apart, on ROUTER. See AnalogWave.
-    AnalogWave analog_wave = 42;  // consumer -> emu
+    AnalogWave analog_wave = 42;  // consumer -> emu; emu -> consumer on a net
 
     // A timed waveform played into a pin, on ROUTER. See PulseDrive.
-    PulseDrive pulse_drive = 14;  // consumer -> emu
+    PulseDrive pulse_drive = 14;  // consumer -> emu; emu -> consumer on a net
     // A run of a pin's edges, on ROUTER. See GpioClaim.edge_pins.
     GpioEdges gpio_edges = 15;  // emu -> consumer
 
@@ -176,6 +178,10 @@ message EmulatorMessage {
     // to the emulator, and from the emulator to the host of an
     // SdioHostClaim. See SdioInterrupt.
     SdioInterrupt sdio_interrupt = 51;
+
+    // Which channels of the consumer's I2C switch are open. See
+    // I2cSwitchClaim.
+    I2cSwitchState i2c_switch_state = 52;  // consumer -> emu
   }
 }
 
@@ -308,13 +314,18 @@ message Register {
   // device on that chip-select pad, the serial device on those two pads, or
   // puts a voltage on that analog pad.
   //
-  // Claims are exclusive and checked at handshake. Two consumers claiming the
-  // same pin, the same I2C address on the same pads, the same chip-select
-  // pad, or a pad the other's serial line names, is a wiring error, not
-  // a race to be resolved at runtime, so the second registration is REFUSED
-  // with the conflict named in RegisterAck.reject_reason. Refusal is
-  // all-or-nothing: one bad claim rejects the whole registration rather than
-  // leaving a peer half-attached and wondering which of its claims took.
+  // Claims are checked at handshake. Several consumers may share a pad, as
+  // outputs share a line on a board: their levels AND, the pad takes the
+  // latest voltage, and a voltage beside another sender is named once, a
+  // short. Several devices may be on one bus or serial line. What no board
+  // can wire is a wiring error, not a race to be resolved at runtime: the
+  // same I2C address on the same pads, the same chip-select pad (but for a
+  // device chained after another, its MOSI a net), a CAN bus's pad as
+  // another of its pads, a serial line with a pad at one end and a net at
+  // the other. The second registration is REFUSED with the conflict named
+  // in RegisterAck.reject_reason. Refusal is all-or-nothing: one bad claim
+  // rejects the whole registration rather than leaving a peer half-attached
+  // and wondering which of its claims took.
   repeated Claim claims = 3;
 }
 
@@ -408,6 +419,7 @@ message Claim {
     TwaiClaim twai = 25;
     SdioClaim sdio = 26;
     SdioHostClaim sdio_host = 27;
+    I2cSwitchClaim i2c_switch = 28;
   }
 }
 
@@ -427,6 +439,13 @@ message Claim {
 // A port with a claimed device is answered by parts alone. The emulator's own
 // devices -- the test EEPROM at 0x50 and any --i2c-dev register file -- are
 // not asked on it. A port nobody claims keeps them.
+//
+// A device behind a switch (I2cSwitchClaim) names the two nets of the
+// switch's channel instead of pads, numbers from 64 up that only parts are
+// on: both pads or both nets, never one of each. Two devices at one address
+// on the chip's pads are refused; two on one pair of nets are not, and the
+// latest claim answers (a warning names them when a transaction reaches
+// both).
 message I2cClaim {
   // 7-bit address, unshifted: the same encoding as I2cTransaction.addr. The
   // pads are shared by every device on a bus, so they give the port and the
@@ -444,20 +463,87 @@ message I2cClaim {
   optional uint32 sda_pin = 3;
 }
 
+// "I am a switch on an I2C bus: I join these channels to it when told."
+//
+// A mux such as the TCA9548A or the PCA9548A: a device on the bus itself,
+// with an I2cClaim of its own at its address, whose register opens
+// channels. Each channel is a pair of nets only parts are on (from 64 up),
+// and a device behind it claims its address on those nets. A transaction on
+// the upstream bus goes to the device on the bus at its address and to the
+// device behind every open channel at it; a device behind a closed channel is
+// not asked. Two devices that would both answer one transaction (behind two
+// open channels, or one on the bus and one behind an open channel) are a
+// clash, as on a real bus: a warning names them, said once, and the latest
+// claim answers.
+//
+// The upstream is the chip's two pads, or the two nets of another switch's
+// channel, for a switch behind a switch. One switch to a consumer: its
+// I2cSwitchState names none.
+message I2cSwitchClaim {
+  // The bus the switch sits on. Both required, as on I2cClaim.
+  optional uint32 scl_pin = 1;
+  optional uint32 sda_pin = 2;
+  // The channels the board wires, in any order. A channel the board leaves
+  // unwired is left out.
+  repeated I2cChannel channels = 3;
+}
+
+// One channel of an I2cSwitchClaim: its number, which is its bit in
+// I2cSwitchState.open (0 to 31), and the two nets it joins to the bus.
+message I2cChannel {
+  uint32 channel = 1;
+  uint32 scl_pin = 2;
+  uint32 sda_pin = 3;
+}
+
+// Which channels of the consumer's I2cSwitchClaim are open: bit N for
+// channel N, the whole set each time. Every channel starts closed.
+//
+// It takes effect when the emulator reads it, and the next transaction on
+// the bus is routed by it. A switch sends it before its reply to the write
+// that opened the channels: the emulator reads what a consumer sent in the
+// order it was sent, and the chip runs again once the BusReply is in. A
+// wasm part's host polls it right after part_on_bus and sends what the poll
+// says before the reply. A bit for a channel the claim does not name opens
+// nothing.
+message I2cSwitchState {
+  uint32 open = 1;
+}
+
 // "I am the SPI device on this chip select."
 //
-// A chip select is one pad per device, and the one thing a drawing knows for
-// certain, so it is the whole claim. Which GPSPI bus and which chip-select
-// slot the pad is, is the firmware's choice, written into the GPIO matrix (or
-// IO_MUX) when its driver adds the device, after every part has attached. The
-// emulator works the pair out from that routing, again whenever it changes.
-// Until the driver has routed the pad it resolves to nothing, which is normal
-// before it starts.
+// A chip select is one pad per device, or per chain of devices (below), and
+// the one thing a drawing knows for certain, so it is the whole claim. Which
+// GPSPI bus and which chip-select slot the pad is, is the firmware's choice,
+// written into the GPIO matrix (or IO_MUX) when its driver adds the device,
+// after every part has attached. The emulator works the pair out from that
+// routing, again whenever it changes. Until the driver has routed the pad it
+// resolves to nothing, which is normal before it starts.
 //
 // A transfer on a chip select nobody claims is answered at once as an
 // undriven bus, without asking anyone: nothing drives MISO, so a read gets
 // 0xFF. A transfer that selects no single line (none, or several) names no
 // device and is answered the same way.
+//
+// A chain: devices that share a chip select because their data run from one
+// to the next through nets only parts are on (74HC595s, MAX7219s). The
+// first device's miso_pin is a net from 64 up; the next device names that
+// net as its mosi_pin, and may drive another with its own miso_pin. A device
+// whose mosi_pin is a net is never refused for sharing the chip select; two
+// whose mosi_pin is not are. A chain is clocked full duplex: the bytes
+// clocked are the longer of tx and rx_len. A transfer goes to the first
+// device, which is asked for what it shifts out (rx_len = the bytes clocked,
+// even for a write); that answer is the next device's tx, and so on. The
+// last device is asked as the chip asked, and its answer is the chip's read.
+// A short or unacknowledged answer leaves the rest undriven: 0xFF. Only the
+// data phase goes through: cmd and addr reach the first device alone. A read
+// stops the chip until the last device answers; a write does not, so a
+// device after the first may see it after frames sent to it since, except in
+// a host that answers in the same pass. Warned of once each: a net two
+// devices drive, a net two devices take data from (the latest claim is
+// handed it), a loop, and a device on the chip select the chain does not
+// reach. cs_pin and clk_pin are always the chip's pads, and the chip select
+// may be one the firmware drives as a GPIO, as for a single device.
 message SpiClaim {
   // `optional` for presence, as on I2cClaim: GPIO 0 is a real pad, and a
   // claim without a chip select is refused rather than read as pin 0.
@@ -468,7 +554,8 @@ message SpiClaim {
   // to route and a device that lacks one is not refused -- a MAX6675 has no
   // MOSI pin at all, and a write-only display has no MISO. What they buy is a
   // board drawn with its chip select on one bus and its clock on another being
-  // told so.
+  // told so. A mosi_pin or miso_pin from 64 up is no pad but a net, and
+  // places the device in a chain (above).
   optional uint32 clk_pin = 2;
   optional uint32 mosi_pin = 3;
   optional uint32 miso_pin = 4;
@@ -800,8 +887,8 @@ message UsbResult {
 // into the GPIO matrix (or IO_MUX) after every part has attached. The emulator
 // works the port out from that routing, again whenever it changes. Until the
 // driver has routed both pads to one port they resolve to none, which is
-// normal before it starts, and the part is sent nothing and heard from not at
-// all.
+// normal before it starts, and the chip sends the part nothing and hears
+// nothing from it.
 //
 // Bytes cross, not pad edges: the UART block frames them, and a 115200-baud
 // line would be some 230,000 edges a second. Nothing parks. A transmitter
@@ -813,13 +900,23 @@ message UsbResult {
 // console (not once the console is USB-Serial/JTAG or a USB CDC-ACM port),
 // and a port a --uart-tcp or --uart1-tcp bridge holds. Two readers of one
 // transmitter would each get part of what it sent. Such a claim is admitted
-// and routed as soon as the port is free, and said once while it is not. Two
-// devices whose pads land on one port: the one with the lower tx_pin is the
-// device, and the other is said once.
+// and routed as soon as the port is free, and said once while it is not.
+//
+// Several devices on one line. A device talks on its rx_pin and listens on
+// its tx_pin, and hears another consumer that talks where it listens: two
+// consumers each on the other's pins, or one listening on the pad the chip
+// receives on. Consumers that claim the same two pins are the nodes of one
+// shared line, as RS485's transceivers make it: each hears every other node.
+// The chip's bytes on a port reach every device whose pads land on it, and
+// each device's bytes reach the port. None of this is refused.
+//
+// A line between parts, with no chip pad on it: both pins from 64 up, the
+// nets a board numbers (see GpioDrive). The chip neither sends on it nor
+// hears it; the consumers on it hear each other by the rule above. A line is the chip's
+// pads or nets from 64 up, never one of each.
 //
 // One UartClaim per consumer: a UartRx names no port, so the emulator takes
-// it from the claim. A pad another consumer's UartClaim names is refused, in
-// either direction.
+// it from the claim.
 message UartClaim {
   // Named from the CHIP's end: tx_pin is the pad the chip transmits on, which
   // is the pad the device receives on, and rx_pin the pad the chip receives
@@ -931,10 +1028,15 @@ message I2sIn {
 // measure is a board error, and a part that quietly read nothing would look
 // like one reading 0 V.
 //
-// One source per pad: refused when another consumer holds the pad in an
-// AnalogClaim or in GpioClaim.drive_pins (and a GpioClaim naming a pad
-// another consumer holds here is refused too). The same consumer may claim
-// a pad both ways; the two levels stay apart, as below.
+// Several consumers may hold one pad, here or in GpioClaim.drive_pins, as
+// outputs share a line on a board (see Register.claims): the pad takes the
+// latest voltage, and a voltage beside another sender is named once, a
+// short. A voltage from a consumer that does not hold the pad here is
+// dropped. The same consumer may claim a pad both ways; the two levels stay
+// apart, as below.
+//
+// From 64 up the pin is a net only consumers are on, past every chip's
+// pads (see GpioDrive): accepted, and binding nothing.
 message AnalogClaim {
   uint32 pin = 1;
 }
@@ -1074,10 +1176,11 @@ message CamFrame {
 
 // "I drive these pins."
 //
-// Bit N = GPIO N, the same encoding as RegisterAck.pin_levels. A claim makes
-// the pin exclusive: once claimed, a GpioDrive on it from any other peer is
-// dropped, so two models cannot fight over one line. A pin nobody claims may
-// be driven by any registered peer.
+// Bit N = GPIO N, the same encoding as RegisterAck.pin_levels. Several
+// consumers may claim one pin, as open-drain outputs share a line: it is the
+// AND of their levels (see Register.claims). Once a pin is claimed, a
+// GpioDrive on it from a peer that does not claim it is dropped. A pin nobody
+// claims may be driven by any registered peer.
 //
 // OBSERVING a pin at tick resolution needs no claim: every pin's level is
 // published to whoever subscribes, once per peripheral tick when it differs.
@@ -1091,7 +1194,8 @@ message CamFrame {
 //
 // `pwm_pins` asks for the waveform rather than its edges: a PwmState when what
 // a PWM block puts on the pin changes. Not exclusive, any pin. A servo, a
-// buzzer, a dimmed LED or a motor driver names its pin here.
+// buzzer, a dimmed LED or a motor driver names its pin here. Another
+// consumer's PwmDrive on a net comes without a claim (see PwmDrive).
 //
 // `edge_pins` asks for the same transitions as `watch_pins`, in runs: a
 // GpioEdges to this consumer alone, rather than a GpioLevel to every one per
@@ -1194,6 +1298,16 @@ message RegisterAck {
 // INT_ENA on this pin. There is deliberately no way to inject an interrupt
 // directly — every chip re-derives its interrupt lines from peripheral state
 // each tick, so an injected one would be erased within 256 cycles.
+//
+// On a net: a board may wire one consumer's output to others' inputs, a net
+// it numbers from 64 up when no pad is on it, else by the pad's GPIO. The
+// levels on a net AND, as open-drain outputs on one line do: every other
+// consumer on it the emulator accepted is sent a GpioDrive for the net, the
+// AND of the levels the others hold it at, when that changes, with the stamp
+// of the drive that changed it; one accepted later is sent the level as it
+// stands. A net no other consumer holds rests high. From 64 up the chip
+// never sees it. The stamp is the sender's, so a consumer it is handed to
+// takes no time from it.
 message GpioDrive {
   uint32 pin = 1;
   bool level = 2;
@@ -1224,6 +1338,13 @@ message GpioDrive {
 //   the pin is put back at the waveform's last level, the one it was asked
 //   to hold.
 //
+// On a net (see GpioDrive) it also goes to every other consumer on the net
+// the emulator accepted, in pieces of at most 32 widths read as GpioEdges
+// runs are: each piece starts with an edge, and the width between two
+// pieces is the gap between them. A piece is at most 195 bytes, so a
+// consumer's buffer of 256 holds one. Not kept: a consumer accepted later
+// is not sent it. From 64 up the chip never sees it.
+//
 // Sent for a pin another consumer claims in GpioClaim.drive_pins, it is
 // dropped and said.
 message PulseDrive {
@@ -1249,8 +1370,11 @@ message GpioEdges {
   repeated uint32 widths_ns = 3;
 }
 
-// What the chip transmitted on a port, sent on ROUTER to the consumer that is
-// the device on it, and to no other: a serial line is point to point.
+// What the chip transmitted on a port, sent on ROUTER to each consumer that
+// is a device on it (every node of a shared line); and what another
+// consumer sent on a line this one hears (see UartClaim), sent when the
+// emulator takes it, `port` then the port this consumer's own line is on, or
+// 0, as for UART0, when it is on none: the field is for logs.
 //
 // In order, as it left the TX FIFO since the last one, at most 128 bytes a
 // message (the hardware FIFO's depth): a longer burst is several messages, so
@@ -1264,8 +1388,9 @@ message UartTx {
   bytes data = 2;
 }
 
-// Bytes the device sends the chip, on ROUTER. They go to the port the
-// sender's pads resolve to, and are dropped while they resolve to none (the
+// Bytes the device sends, on ROUTER. They go to the port the sender's pads
+// resolve to, and to each other consumer that hears its line (UartClaim),
+// as a UartTx. The chip drops them while the pads resolve to none (the
 // driver has not run yet), as a line nobody listens to.
 //
 // Applied when they arrive, whatever sim_time_ns says: a device that answers
@@ -1279,9 +1404,10 @@ message UartRx {
   bytes data = 1;
 }
 
-// "I am the rest of the CAN bus this controller's transceiver is on."
+// "I am the rest of the CAN bus this controller's transceiver is on", or a
+// node of it.
 //
-// The consumer stands for every other node of the bus: it is sent each frame
+// The consumer stands for the other nodes of the bus: it is sent each frame
 // the controller completes (TwaiTx), its frames arrive at the controller
 // (TwaiRx), and unless it is `silent` the controller's frames are
 // acknowledged. It is told the controller's bit rate and whether it is on
@@ -1300,14 +1426,27 @@ message UartRx {
 // when the claim names one, at every change of the routing. Until the driver
 // has run the pads select nothing, and a TwaiRx reaches nobody.
 //
+// Several consumers on one bus are its nodes, as transceivers on one pair
+// make them: each claims the bus's receive pad, and its transmit pad unless
+// it only listens. Each is told the controller's state and sent its frames,
+// and each node's frame reaches the controller and, as a TwaiTx stamped
+// with its start, every other node, whether the controller is on the bus or
+// not. The bus acknowledges while any node but the sender does.
+//
+// A bus only parts are on, with no controller: rx_pin, and tx_pin when
+// given, on a net from 64 up, the nets a board numbers (see GpioDrive). Its
+// nodes hear each other's frames as above; with no controller none is sent
+// a TwaiBus, which is said once. A bus is the chip's pads or such nets,
+// never one of each.
+//
 // A controller with no consumer is alone behind its transceiver: what it
 // sends is echoed back to it and nobody acknowledges, as on a board whose
 // bus connector is open. Two controllers of one chip are joined by a
 // consumer that claims both and passes each one's frames to the other.
 //
 // A consumer may hold several, one per bus: the messages name the bus by its
-// claim's rx_pin. A pad another TwaiClaim names, this consumer's or another's,
-// is refused.
+// claim's rx_pin. A pad of one bus claimed as another pad, by this consumer
+// or another, is refused.
 message TwaiClaim {
   // Named from the CHIP's end, as on UartClaim: rx_pin is the pad the
   // controller receives on (the transceiver's RXD), tx_pin the pad it
@@ -1364,14 +1503,16 @@ message TwaiBus {
   bool fd = 7;
 }
 
-// A frame the controller put on the bus, on ROUTER to the consumer that
-// holds its TwaiClaim. sim_time_ns is the end of the frame's EOF, when its
-// receivers take it as valid. Sent for every frame that reached that point:
-// one a bit error or lost arbitration cut short is never sent.
+// A frame the controller put on the bus, on ROUTER to each consumer on the
+// bus. sim_time_ns is the end of the frame's EOF, when its receivers take it
+// as valid. Sent for every frame that reached that point: one a bit error or
+// lost arbitration cut short is never sent. Also a frame another node of the
+// bus sent (TwaiClaim), stamped with its start; a destroyed one is not sent.
 message TwaiTx {
   CanFrame frame = 1;
-  // Some node acknowledged it. False only with a silent consumer, for a
-  // frame sent in self-test mode.
+  // Some node acknowledged it. False only with silent consumers, for a
+  // frame sent in self-test mode, or for another node's frame nobody else on
+  // the bus acknowledges.
   bool acked = 2;
   // The claim it was sent on: its rx_pin.
   uint32 rx_pin = 3;
@@ -1442,6 +1583,28 @@ message PwmState {
   uint64 high_ns = 3;
 }
 
+// The PWM waveform a consumer drives on a net (see GpioDrive): the part's
+// side of a PWM line, as GpioDrive is of a level, in PwmState's shape.
+// period_ns is one period, 0 for no waveform; high_ns how long the line is
+// high in one, 0 a line held low and period_ns one held high. Sent when it
+// changes: a steady waveform is one message however long it runs.
+//
+// It goes on, the same message stamp and all, to every other consumer on the
+// net the emulator accepted, and the net's latest voltage or waveform again
+// to a consumer accepted later. When the consumer whose waveform is the
+// net's latest leaves, or registers again, the others are sent period 0. A
+// reader is sent it with no claim, as for the net's levels and voltages: it
+// names a pin below 64 in GpioClaim.pwm_pins to hear the chip's PwmState
+// there as well.
+//
+// The chip never sees it, on any net: no pad of the chip's reads a waveform
+// a consumer drives, which is said once for a net the chip is on. Sent for a
+// pin no net joins to another consumer, it is dropped, said once.
+message PwmDrive {
+  uint32 pin = 1;
+  uint64 period_ns = 2;
+  uint64 high_ns = 3;
+}
 // The voltage on a pad the sender claimed (AnalogClaim), in millivolts, on
 // ROUTER. Held from sim_time_ns, to the nanosecond, until the next voltage on
 // the pad in time: a conversion at or after that instant reads it, wherever
@@ -1467,6 +1630,11 @@ message PwmState {
 // Analog and digital stay apart: this does not move the pad's digital input
 // level, and a GpioDrive does not reach the converter. IDF's ADC driver
 // turns the pad's input buffer and pulls off.
+//
+// On a net (see GpioDrive) it goes on to every other consumer the emulator
+// accepted, as sent, and the latest voltage on the net is sent again to a
+// consumer accepted later; from 64 up the AnalogClaim names the net and
+// binds no pad.
 //
 // Sent by a consumer that does not claim the pad, it is dropped and said.
 message AnalogDrive {
@@ -1500,6 +1668,12 @@ message AnalogDrive {
 //   period_ns of 0 is refused; an empty wave changes nothing.
 // - A chip reset drops what has not played, as for an AnalogDrive: the pad
 //   keeps the voltage it held when the chip reset.
+//
+// On a net (see GpioDrive) it also goes to every other consumer on the net
+// the emulator accepted, in pieces of at most 32 voltages, each stamped with
+// its first voltage's time: at most 195 bytes, so a consumer's buffer of 256
+// holds one. Not kept: a consumer accepted later is not sent it. From 64 up
+// the chip never sees it.
 //
 // Sent by a consumer that does not claim the pad, it is dropped and said.
 message AnalogWave {

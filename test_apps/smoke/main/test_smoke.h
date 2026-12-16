@@ -218,6 +218,8 @@ bool test_crypto_ecdsa_export_pubkey(void);
  */
 #if EMU_TEST_PIE
 bool test_pie(void);
+/* A hardware loop that ends on a compressed instruction. */
+bool test_pie_hwloop(void);
 /* sdkconfig.pie_full: the full case set, printed instead of checked. */
 void pie_print_all(void);
 #endif
@@ -246,9 +248,9 @@ enum {
     PHASE_AFTER_SLEEP,   /* expect ESP_RST_DEEPSLEEP, then report */
 };
 
-/* The emulator models no sleep path today: there is no PMU/RTC wake plumbing,
- * so esp_light_sleep_start() never returns and esp_deep_sleep_start() never
- * wakes. The cases are written and ready — flip this to 1 once sleep lands. */
+/* Sleep is emulated on ESP32, C3, C6, P4, S3 and S31 only: on C5 and H2
+ * esp_light_sleep_start() never returns and esp_deep_sleep_start() never
+ * wakes. The cases are written and ready: flip this to 1 once both do. */
 #define EMU_TEST_SLEEP 0
 
 uint32_t phase_current(void);

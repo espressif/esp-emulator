@@ -1,17 +1,17 @@
 # Thread / 802.15.4 Emulation
 
-Run ESP32-C6 and ESP32-H2 Thread firmware (OpenThread-based `ot_cli` and
-`ot_br`) in ESP-EMU. Single-node operation works out of the box; multi-node Thread
-networks use the `--thread-sim` UDP bridge to connect two emulator
-instances into one mesh.
+Run Thread firmware (OpenThread-based `ot_cli` and `ot_br`) for ESP32-C5,
+ESP32-C6, ESP32-H2 and ESP32-S31 in ESP-EMU. Single-node operation works out
+of the box; multi-node Thread networks use the `--thread-sim` UDP bridge to
+connect two emulator instances into one mesh.
 
 ## Overview
 
-ESP32-C6 has both Wi-Fi and an IEEE 802.15.4 radio on the same die;
-ESP32-H2 pairs its 802.15.4 radio with BLE. Everything below works the
-same on both chips — substitute `esp32h2` for `esp32c6` in the build and
-run commands (verified: single-node Leader and a two-node Leader + Child
-mesh over the UDP bridge on H2). The
+ESP32-C5, ESP32-C6 and ESP32-S31 have Wi-Fi and an IEEE 802.15.4 radio on
+the same die; ESP32-H2 pairs its 802.15.4 radio with BLE. Everything below
+is written for ESP32-C6 and works the same on the other three — substitute
+`esp32c5`, `esp32h2` or `esp32s31` for `esp32c6` in the build and run
+commands. The two nodes of a network need not be the same chip. The
 emulator intercepts the open-source `esp_ieee802154_*` driver API at the
 symbol level (EBREAK-patched via the application ELF), captures TX frames,
 and injects RX frames back as `esp_ieee802154_receive_done()` upcalls via a
@@ -35,8 +35,9 @@ Overhead: a tiny, localhost-bound UDP socket per emulator instance.
 ## Prerequisites
 
 - ESP-IDF environment sourced (`source /path/to/esp-idf/export.sh`)
-- Target chip: `esp32c6` (the only chip the emulator models with both Wi-Fi and 802.15.4
-  currently supported by the emulator)
+- Target chip: `esp32c5`, `esp32c6`, `esp32h2` or `esp32s31` for `ot_cli`.
+  The border router below needs Wi-Fi beside the 802.15.4 radio and is
+  described for `esp32c6`.
 - `esp-emu` installed and on your `PATH`
 
 ## Single-node `ot_cli`
@@ -99,8 +100,10 @@ out.
 ## Two-node network with the UDP bridge
 
 `--thread-sim bind:<PORT>,peer:<HOST>:<PORT>` forwards 802.15.4 frames
-between two emulator instances over localhost UDP. Frames carry the raw
-PHY payload `[length_byte][PSDU incl FCS]` — no proprietary framing.
+between two emulator instances over localhost UDP. A datagram is the raw
+PHY payload and the channel it was sent on, `[length_byte][PSDU incl
+FCS][channel]`, so both emulators must be 1.6.0 or later (see
+[How the bridge works](#how-the-bridge-works)).
 
 For two nodes to form **one** Thread partition (rather than each becoming
 its own Leader) they must share an Active Dataset. The easiest way is to
@@ -143,6 +146,41 @@ Whichever node starts first becomes Leader; the second node detects the
 Leader's MLE Advertisement, transitions `leader → detached → child`, and
 joins the same partition. Verify with `ot state`, `ot rloc16`, and
 `ot partitionid` on both nodes — the partition IDs must match.
+
+### Without rebuilding: hand over the network key
+
+The stock `ot_cli` build joins a network from its console too. Form the
+network on the first node:
+
+```
+ot dataset init new
+ot dataset networkkey 00112233445566778899aabbccddeeff
+ot dataset channel 15
+ot dataset panid 0x1234
+ot dataset commit active
+ot ifconfig up
+ot thread start
+```
+
+Once it reports `Role detached -> leader`, give the second node the same
+key, channel and PAN ID (everything above but `ot dataset init new`). It
+attaches as a child. This is what the emulator's own test of the example
+does on each chip.
+
+## Checking the link
+
+On the child, once it has attached:
+
+```
+ot ping ff03::1 32 3      # the leader answers the all-nodes address
+ot scan                   # finds the leader on its channel
+ot scan energy 50         # 50 ms on each channel
+```
+
+A frame is heard only by a radio tuned to the channel it was sent on, so an
+active scan lists the peer once. An energy scan reads −100 dBm on a channel
+nothing was sent on during the measurement and −50 dBm where the peer
+transmitted.
 
 ## Border Router + end device
 
@@ -235,7 +273,11 @@ is internal to the emulator process. For those, run the BR with
   only send). Localhost bind only.
 - **Wire format**: raw UDP datagram, one 802.15.4 PHY frame per
   datagram. Byte 0 is the length (including FCS), bytes 1..=length hold
-  PSDU + FCS.
+  PSDU + FCS, and one more byte is the channel (11–26) the frame was sent
+  on. A datagram without the channel byte is accepted and heard on every
+  channel, which suits a script that feeds raw frames. Both emulators of a
+  pair must be of a version that sends the channel byte: an older one
+  rejects it.
 - **TX path**: firmware's `esp_ieee802154_transmit()` is EBREAK-patched.
   The stub reads the frame from guest RAM, sends it as UDP, and queues a
   transmit-done upcall for the next WFI tick.
@@ -249,11 +291,17 @@ is internal to the emulator process. For those, run the BR with
   everything from the Child ID Response onward — is dropped by the peer
   with a MIC failure, and attaching loops forever on
   `Failed to process Child ID Request - Security`.
-- **RX path**: incoming UDP frames are copied into emulator-private LP
-  RAM scratch (`0x50004200+` on C6). When the firmware next issues a WFI
+- **RX path**: incoming UDP frames sent on the channel the radio is tuned
+  to are copied into an emulator-private scratch window directly above the
+  chip's LP RAM (`0x50004200+` on C5 and C6, `0x50001200+` on H2,
+  `0x2E008200+` on S31). When the firmware next issues a WFI
   and has called `esp_ieee802154_enable()`, a trampoline injects
   receive-done on its behalf. RX decryption needs no emulation — the host
   stack does it in software.
+- **Energy detection**: `esp_ieee802154_energy_detect()` completes after
+  the duration it was given, through its done upcall, with the level of
+  the strongest frame heard on the channel meanwhile. Such a frame is not
+  received: the radio was measuring.
 - **Upcall symbols**: the driver dispatches events through
   `ieee802154_inner_*_done()`, which prefers the callback struct
   registered via `esp_ieee802154_event_callback_list_register()` and only
@@ -271,6 +319,22 @@ is internal to the emulator process. For those, run the BR with
   (`Emulator::restart` carries it across the peripheral rebuild). The
   OpenThread CLI's `factoryreset` reboots the chip, so without that the
   radio would go silent right at the start of any CI-style test.
+
+## What is not emulated
+
+- **Acknowledgements.** Every transmit completes at once with no ACK
+  frame, so a frame to a node that is not there succeeds, and the
+  frame-pending bit a sleepy end device reads from the ACK of its data poll
+  is never set. Sleepy end devices (`ot_sleepy_device`) are not supported.
+- **CCA and transmit failures.** The channel is always clear.
+- **The hardware address filter.** Every frame on the channel reaches the
+  stack, which filters by PAN ID and address itself.
+- **Receiver state and timed operations.** The receiver is always on, and
+  a transmit or receive scheduled for a time (CSL) happens at once.
+- **Signal levels.** Every received frame reports −50 dBm and LQI 200.
+- **More than two nodes.** The bridge joins one peer.
+- **Events while the firmware is busy.** Radio events are delivered when
+  every core is idle; a firmware that never idles does not get them.
 
 ## Troubleshooting
 
@@ -304,7 +368,7 @@ Rebuild the emulator from current source.
   `RUST_LOG=esp_emu::periph::radio::thread_radio=debug` and check for
   `Thread: TX` and `Thread: RX` log lines on both sides.
 - Confirm both nodes have the same channel (`ot channel`) and panid
-  (`ot panid`).
+  (`ot panid`): a frame sent on another channel is not heard.
 
 ## Reference
 

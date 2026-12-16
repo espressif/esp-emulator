@@ -9,11 +9,11 @@ This page lists what works on each chip and what is not emulated yet. To install
 
 | | ESP32 | C3 | C5 | C6 | H2 | P4 | S3 | S31 |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| CPU | Xtensa LX6 ×2 | RV32IMC | RV32IMAC | RV32IMAC + LP core | RV32IMAC | RV32IMAFC ×2 | Xtensa LX7 ×2 | RV32IMAFC ×2 |
+| CPU | Xtensa LX6 ×2 | RV32IMC | RV32IMAC | RV32IMAC + LP core | RV32IMAC | RV32IMAFC ×2 | Xtensa LX7 ×2 | RV32IMAFC ×2 + LP core |
 | **Wireless and network** | | | | | | | | |
 | Wi-Fi (2.4 GHz) | ✅ | ✅ | ✅ | ✅ | — | — | ✅ | ✅ |
 | Bluetooth LE | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ | ✅ |
-| Thread / 802.15.4 | — | — | ⏳ | ✅ | ✅ | — | — | ⏳ |
+| Thread / 802.15.4 | — | — | ✅ | ✅ | ✅ | — | — | ✅ |
 | Ethernet | ✅ | — | — | — | — | ✅ | — | ✅ |
 | **Buses and storage** | | | | | | | | |
 | UART · I2C · GPIO · timers · watchdogs | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -44,7 +44,8 @@ This page lists what works on each chip and what is not emulated yet. To install
 | Flash encryption | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | ESP-TEE | — | — | ✅ | ✅ | ✅ | — | — | — |
 | **Low power** | | | | | | | | |
-| LP / ULP core | ⏳ | — | ⏳ | ✅ | — | ⏳ | ⏳ | ⏳ |
+| LP / ULP core | ⏳ | — | ⏳ | ✅ | — | ⏳ | ⏳ | ✅ |
+| Light and deep sleep | ✅ | ✅ | ⏳ | ✅ | ⏳ | ✅ | ✅ | ✅ |
 <!-- chip-matrix:end -->
 
 - ESP32-P4 has no radio. It gets Wi-Fi through [ESP-Hosted](HOSTED.md), with a second emulator that runs an ESP32-C5 or C6 as its co-processor.
@@ -57,19 +58,19 @@ This page lists what works on each chip and what is not emulated yet. To install
 |------|-----|-------|
 | ESP32 | Xtensa LX6, dual-core | Wi-Fi (2.4 GHz), Bluetooth LE with NimBLE or Bluedroid, Ethernet, SD card, I2C, the SHA, AES and RSA accelerators, flash encryption, Secure Boot V1 and V2, PSRAM, LEDC, RMT, PCNT, MCPWM, I2S, the SPI master, TWAI, one-shot ADC reads and timer wake-up from light and deep sleep work. The DAC, touch and the ULP coprocessor are not emulated yet. |
 | ESP32-C3 | RV32IMC, single-core | |
-| ESP32-C5 | RV32IMAC, single-core | Wi-Fi works on 2.4 GHz. The 5 GHz band and 802.15.4 are not emulated yet. |
+| ESP32-C5 | RV32IMAC, single-core | Wi-Fi works on 2.4 GHz. The 5 GHz band is not emulated yet. |
 | ESP32-C6 | RV32IMAC, single-core, with an LP core | |
 | ESP32-H2 | RV32IMAC, single-core | Bluetooth LE and 802.15.4. The chip has no Wi-Fi. |
 | ESP32-P4 | RV32IMAFC, dual-core | The chip has no radio. It gets Wi-Fi through [ESP-Hosted](HOSTED.md). |
 | ESP32-S3 | Xtensa LX7, dual-core | PSRAM works in quad and octal mode (`CONFIG_SPIRAM=y`). |
-| ESP32-S31 | RV32IMAFC, dual-core | |
+| ESP32-S31 | RV32IMAFC, dual-core, with an LP core | |
 
 Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-IDF second-stage bootloader, then your application. The ROMs are built into the `esp-emu` binary. A few ROM functions (printf, UART output, delays, Wi-Fi transmit) are handled directly by the emulator instead of being run instruction by instruction.
 
 ## CPU and memory protection
 
 - **RISC-V**: RV32IMC on C3, RV32IMAC on C5, C6 and H2, and RV32IMAFC (with single-precision floating point) on P4 and S31.
-- **Xtensa**: LX7 on S3 and LX6 on ESP32. Both are dual-core and include windowed registers, zero-overhead loops, MAC16 and the floating-point unit.
+- **Xtensa**: LX7 on S3 and LX6 on ESP32. Both are dual-core and include windowed registers, zero-overhead loops, MAC16, the floating-point unit and the two data breakpoints, so ESP-IDF's end-of-stack watchpoint (`CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK`) fires.
 - **SIMD instructions**: P4 and S31 run the full PIE instruction set, which ESP-SR, esp-dl and esp-nn use. S3 runs its `ee.*` instructions. The results of both were compared with real chips and match bit for bit.
 - **Memory protection (PMP and PMA)**: the emulator enforces RISC-V physical memory protection and Espressif's PMA. Firmware gets the same access faults as on a real chip, for example in ESP-IDF's panic and memory-protection tests.
 - **Access permission control**: the emulator enforces the APM and TEE permission controllers (C5, C6, H2, S31), the PMS on P4, and the PMS monitors on C3 and S3, for both the CPU and DMA. ESP-TEE and other firmware that isolates code see the same faults and violation reports as on a real chip.
@@ -78,7 +79,7 @@ Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-I
 
 - **Wi-Fi**: the firmware connects to an access point that is built into the emulator. The access point supports WPA2-PSK, WPA3-SAE (with PMF, H2E and transition mode) and WPA2/WPA3-Enterprise (it forwards 802.1X to a RADIUS server). It has a DHCP server and connects the firmware to your network. Wi-Fi CSI works through the standard `esp_wifi_set_csi` API on ESP32, C3, C5, C6 and S3, with generated data or a recording (`--csi-replay`). See [NETWORKING.md](NETWORKING.md).
 - **Bluetooth LE**: the NimBLE host stack works on every chip with Bluetooth, and Bluedroid works on ESP32, ESP32-C3, ESP32-S3 and ESP32-S31. Rust firmware built with [esp-hal](https://github.com/esp-rs/esp-hal) and `esp-radio` works on ESP32-C3, C5, C6 and H2. The firmware talks to a [virtual controller](BLE.md#virtual-controllers) or to a [real Bluetooth adapter on Linux](BLE.md#physical-adapter-linux). See [BLE.md](BLE.md).
-- **Thread / 802.15.4**: the OpenThread `ot_cli` and `ot_br` examples run on ESP32-C6 and ESP32-H2. One emulator forms a Thread network on its own, and two emulators on the same computer join one Thread network. See [THREAD.md](THREAD.md).
+- **Thread / 802.15.4**: the OpenThread `ot_cli` example runs on ESP32-C5, ESP32-C6, ESP32-H2 and ESP32-S31, and `ot_br` on ESP32-C6. One emulator forms a Thread network on its own, and two emulators on the same computer join one Thread network, of the same chip or of different ones. Active scans and energy scans work. Acknowledgements are not emulated, so sleepy end devices are not supported. See [THREAD.md](THREAD.md).
 - **Ethernet**: the built-in Ethernet MAC works on ESP32, ESP32-P4 and ESP32-S31. Firmware built for QEMU with `CONFIG_ETH_USE_OPENETH` also works.
 - **Connection to your network**: user-mode networking needs no setup and works on any operating system. It includes NAT, DHCP, DNS, mDNS, IPv6, port forwarding (`hostfwd`) and ping. On Linux you can use a TAP interface instead, and on macOS vmnet. `net=CIDR` selects the subnet. See [NETWORKING.md](NETWORKING.md).
 - **ESP-Hosted**: an ESP32-P4 host and an ESP32-C5 or C6 co-processor run in two emulators that are connected over SDIO: two processes natively, or two workers in one browser tab. See [HOSTED.md](HOSTED.md).
@@ -117,9 +118,14 @@ Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-I
 
 ## Low power
 
-- **LP core on ESP32-C6**: ESP-IDF `ulp_lp_core` firmware runs on the low-power core, next to the main core. The main core or the LP timer can start it. Both cores share the LP memory, and `lp_core_printf` prints on the console.
-- **Sleep on ESP32-C6**: deep sleep and light sleep work. The RTC timer and the LP core can wake the chip. The LP core keeps running while the main core sleeps. LP IO, LP I2C, and wake-up from GPIO or UART are not emulated yet.
+- **LP core on ESP32-C6 and ESP32-S31**: ESP-IDF `ulp_lp_core` firmware runs on the low-power core, next to the main cores. The main core or the LP timer can start it, and it takes the PMU software interrupt and LP timer interrupts. Both cores share the LP memory, and on the S31 they exchange messages through the LP mailbox (`lp_core_mailbox`). On the C6, `lp_core_printf` prints on the console; the S31's LP UART is not emulated yet.
+- **Sleep on ESP32-C6**: deep sleep and light sleep work. The RTC timer and the LP core can wake the chip, and in light sleep also a GPIO armed with `gpio_wakeup_enable`. The LP core keeps running while the main core sleeps. LP IO, LP I2C, and wake-up from UART or EXT1 are not emulated yet.
+- **Sleep on ESP32-P4**: deep sleep and light sleep work. The RTC timer wakes the chip, and in light sleep also a GPIO armed with `gpio_wakeup_enable`. Wake-up by UART, EXT1, LP IO, touch or the LP core is not emulated yet.
+- **32 kHz crystal on ESP32-P4**: firmware built with `CONFIG_RTC_CLK_SRC_EXT_CRYS` finds the crystal and runs its RTC clock from it. The emulator always has one fitted.
 - **Sleep on ESP32-C3**: deep sleep and light sleep work. The RTC timer and GPIO levels can wake the chip (`esp_deep_sleep_enable_gpio_wakeup`, `gpio_wakeup_enable`).
+- **Sleep on ESP32-S3**: deep sleep and light sleep work. The RTC timer wakes the chip, and in light sleep also a GPIO armed with `gpio_wakeup_enable`. Wake-up by EXT0, EXT1, touch, the ULP or UART is not emulated yet.
+- **Sleep on ESP32-S31**: deep sleep and light sleep work. The RTC timer and the LP core can wake the chip, and in light sleep also a GPIO armed with `gpio_wakeup_enable`. Wake-up by UART, EXT1, LP IO, touch, USB or Ethernet is not emulated yet.
+- **Sleep on ESP32-C5 and ESP32-H2** is not emulated yet: firmware that enters a sleep there does not wake.
 - **Sleep on ESP32**: deep sleep and light sleep work. The RTC timer wakes the chip, and in light sleep also a GPIO armed with `gpio_wakeup_enable`. Wake-up by EXT0, EXT1, touch, the ULP or UART is not emulated yet.
 
 ## Tools and debugging
@@ -131,7 +137,7 @@ Every chip starts the way a real chip does: it runs its mask ROM, then the ESP-I
 
 ## Virtual parts
 
-A virtual part is a component connected to the emulated chip, such as a button or a sensor. The firmware uses it with the standard drivers, as it would use the real component. The examples include a push button, an SHT31 sensor on I2C, a TMP123 sensor on SPI, an MH-Z19B CO₂ sensor on a UART, an SG90 servo on a PWM pin, a potentiometer on an ADC pin, a microphone and an amplifier on I2S, an OLED screen, a DHT22 sensor, a WS2812 LED strip, an IR receiver and camera sensors. Parts work in the command-line emulator and in the browser build.
+A virtual part is a component connected to the emulated chip, such as a button or a sensor. The firmware uses it with the standard drivers, as it would use the real component. The examples include a push button, an SHT31 sensor on I2C, a TMP123 sensor on SPI, an MH-Z19B CO₂ sensor on a UART, an SG90 servo on a PWM pin, a potentiometer on an ADC pin, a microphone and an amplifier on I2S, an OLED screen, a DHT22 sensor, a WS2812 LED strip, an IR receiver and camera sensors. Parts can also be wired to one another, with or without a chip pin between them: an external ADC that reads a knob, sensors behind an I2C switch, shift registers in a chain, shared serial and CAN lines. A `pads` wire joins two of the chip's own pins as a jumper does. See `examples/boards/part-links`. Parts work in the command-line emulator and in the browser build.
 
 [PARTS.md](PARTS.md) shows how to run the examples and how to write your own part. The example parts are in [`examples/parts/`](../../examples/parts), and the boards that connect them to a chip are in [`examples/boards/`](../../examples/boards). [`examples/parts/pushbutton`](../../examples/parts/pushbutton) is a complete part that you can copy as a starting point.
 

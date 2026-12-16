@@ -29,7 +29,9 @@ and MIPI CSI, and parts that draw a picture (`part_render`). A part
 that drives pins also clocks the chip's pulse counter (PCNT), so a rotary
 encoder needs nothing more, and an RMT receiver routed to the pin records
 each level it drives for as long as it holds it, as `rmt_receive` decodes
-an IR remote.
+an IR remote. Parts are wired to one another as well, with or without a chip
+pad between them: a voltage, a level, a PWM waveform, an I2C or SPI bus, a
+serial line or a CAN bus ([Wire one part to another](#wire-one-part-to-another)).
 
 | Example | What it is | Where |
 |---|---|---|
@@ -55,6 +57,7 @@ an IR remote.
 | Mosaico interaction module | a plug-in module found by its identity EEPROM, with two touch keys, a motion sensor and a light sensor | [part](../../examples/parts/mosaico_interact), [board](../../examples/boards/mosaico/README.md) |
 | ES8311, BMI270 | the audio codec and the motion sensor of an ESP-Mosaico: a speaker and a microphone on one I2S port, played and fed through `--part-wav` and `--part-wav-in`, and an accelerometer and gyroscope somebody tilts and shakes | [codec](../../examples/parts/es8311), [motion sensor](../../examples/parts/bmi270), [board](../../examples/boards/mosaico/README.md) |
 | SC101IOT | the camera sensor of an ESP-Mosaico's camera module, on the DVP bus: it sends the pictures it is shown, or colour bars | [part](../../examples/parts/sc101iot) |
+| ADS1115, TCA9548A, 74HC595 | parts wired to one another: a knob into an external ADC and the chip's own, two sensors at one address behind an I2C switch, two shift registers chained on one chip select | [ADC](../../examples/parts/ads1115), [switch](../../examples/parts/tca9548a), [shift register](../../examples/parts/hc595), [board](../../examples/boards/part-links/README.md) |
 
 More parts will come from **esp-virtual-parts**, a separate project that will
 publish one `.wasm` file per component, plus an `index.json` listing each
@@ -67,10 +70,10 @@ Download two files from the
 the emulator for your computer, `esp-emu-<version>-<platform>.tar.gz`, and the
 examples kit, `esp-emu-<version>-examples.tar.gz`. Unpack both. The kit has a
 `button/`, a `sensor/`, a `thermometer/`, a `co2/`, an `encoder/`, a `servo/`,
-an `analog/`, a `watchdog/`, an `audio/`, an `ir/`, an `oled/`, a `dht/`, a `ws2812/`, a `camera/` and a `camera-p4/`
+an `analog/`, a `watchdog/`, an `audio/`, an `ir/`, an `oled/`, a `dht/`, a `ws2812/`, a `camera/`, a `camera-p4/` and a `part-links/`
 folder. Each holds a board file, the parts and the firmware, ready to run:
 ESP32-C3 firmware, ESP32-C6 for the encoder, since the C3 has no pulse
-counter, ESP32-S3 for `camera/` and ESP32-P4 for `camera-p4/`. A `mosaico/` folder
+counter, ESP32-S3 for `camera/` and `part-links/`, and ESP32-P4 for `camera-p4/`. A `mosaico/` folder
 holds the board file and parts of an ESP-Mosaico, without firmware: its
 README says where that comes from.
 
@@ -296,6 +299,25 @@ moves. A UART that `--uart-tcp` or `--uart1-tcp` bridges to a socket is not a
 part's either. In both cases the emulator says so once, and wires the part as
 soon as the UART is free.
 
+Several serial parts may share a line. Parts wired to the same two pins
+are its nodes, as RS485 modules behind their transceivers are: the
+firmware's bytes reach every node, and each node's bytes reach the
+firmware and the other nodes. A part also hears whatever talks on the pin
+it listens on: a logger wired to the pin the chip receives on hears the
+device there. Two parts can talk to each other with no chip pad between
+them, a GPS into a logger, each on the other's nets from 64 up: the
+emulator carries the bytes and the firmware never sees them. A line is
+the chip's pads or nets only parts are on, never one of each.
+
+CAN parts share the controller's bus the same way: parts claiming its
+receive pad, and its transmit pad unless they only listen, are nodes of
+it. Every node gets the controller's frames, and each node's frame
+reaches the controller and the other nodes; the bus acknowledges while
+any node but the sender does. Parts on a CAN bus with no chip pad, nets
+from 64 up, hear each other's frames the same way; with no controller,
+none is told a bit rate or that the bus is up, which the emulator says
+once, so a part that waits for that says nothing.
+
 ### Wire a PWM part
 
 A part that reads a pin as PWM, such as a servo, a buzzer, a dimmed LED or a
@@ -331,8 +353,10 @@ An analog part is wired by its output pin, the pad it puts a voltage on:
 The pad must be an ADC pad of the chip, one its `adc_channel.h` gives a
 channel: GPIO 0-5 on the C3, 1-6 on the C5, 0-6 on the C6, 1-5 on the H2,
 16-23 and 49-54 on the P4, 1-20 on the S3, 42-57 on the S31. Any other pad is
-refused when the board loads. One source per pad: a pad another part drives,
-as a GPIO or as an analog source, is refused.
+refused when the board loads. Several parts may hold one pad, as outputs
+share a line on a board: the pad takes the latest voltage, and a voltage
+beside another part's drive is named once in the log, since on a board that
+is a short.
 
 The log then says `puts a voltage on GPIO 3`. The part sends millivolts, not
 counts. The firmware's conversion reads them at
@@ -460,6 +484,81 @@ the worker's `video_in`
 ([Use parts in your own page](#use-parts-in-your-own-page)). A sensor in JPEG
 mode sends only the JPEG it was shown.
 
+### Wire one part to another
+
+A part's output can go to another part's input: a potentiometer's wiper into
+an external ADC's input, a motion sensor's output into a relay's coil. A
+pin's number in `pins` says which net it is on, a GPIO for a net the chip is
+on and a number from 64 up for one only parts are on, and a `net` wire names
+a net and the parts on it. From the
+[part-links board](../../examples/boards/part-links/README.md):
+
+```json
+{ "parts": {
+    "knob": { "module": "potentiometer.wasm", "pins": { "W": 1 } },
+    "adc":  { "module": "ads1115.wasm", "pins": { "SCL": 6, "SDA": 5, "A0": 1 } },
+    "b1":   { "module": "pushbutton.wasm", "pins": { "A": 4 } },
+    "b2":   { "module": "pushbutton.wasm", "pins": { "A": 4 } }
+  },
+  "wires": [ { "type": "net", "net": 1, "parts": ["knob", "adc"] } ]
+}
+```
+
+- `net` numbers the net, and every part on it has that number among its
+  `pins`. From 64 up a net has no pad, and the chip never sees what is sent
+  on it. Below 64 it is a pad the chip shares, as GPIO 1 is here: the chip's
+  ADC reads the knob as well, and the driver claims the pad as usual.
+- Parts that only drive a pad the chip reads need no wire, as `b1` and `b2`
+  on GPIO 4: the pad ANDs their levels, low while either holds it low. A
+  `net` wire is for a part that hears another.
+- What a part sends for the net's number reaches every other part on it
+  through `part_on_message`. The reading part turns it into its input; an
+  `esp-part` device takes it in `on_analog`, `on_level` or `on_pwm`
+  (`proto/PART_ABI.md`, "What another part drives"). A voltage
+  (`AnalogDrive`) or a PWM waveform (`PwmDrive`) goes on as it was sent, and
+  the parts hear the latest. Levels (`GpioDrive`) AND, as outputs that pull
+  a shared line low do: each part hears the AND of the levels the others
+  hold the net at, and high while none holds it. They AND in the order they
+  reach the emulator, which is not always the order of their stamps. A PWM
+  waveform never reaches the chip, below 64 either: no pad reads one.
+- A played waveform (`PulseDrive`) or voltages over time (`AnalogWave`)
+  reach the other parts too, in pieces of at most 32 widths or voltages, so
+  a part's buffer of 256 bytes holds each; an `esp-part` device takes them
+  in `on_edges` or `on_wave`, at the times they name. They are events: a
+  part accepted later is not sent them.
+- A pin from 64 up has no bit in a GPIO claim or in `on_pins`' levels: a
+  part claims it with nothing (`drives_pin`, `watches_pin`,
+  `reads_pwm_pin` and `reads_edges_pin` give no claim there) and reads no
+  level for it (`levels.checked_shr(pin)` is none). Every example part
+  does; one that reads a pin only as a level from the chip, such as the
+  MAX98357A's SD_MODE, takes it as unconnected on a net.
+- A part accepted after the driver last spoke is sent what it sent then: a
+  source speaks only when its output changes. When the part whose voltage
+  is the latest comes off the board, the others keep that voltage until
+  another part speaks, and a part accepted after that is not sent it; when
+  its PWM waveform is the latest, the others are sent period 0.
+- Several parts may send on a net. From 64 up, senders that are not all
+  levels are named once: on a board that is a short.
+- A part that exports no `part_on_message` does not hear the net. The board
+  still runs and the part still drives the net, as a part that only sends
+  needs nothing more; the emulator names it when the board loads.
+- A bus between parts is nets too, and the parts' claims route its traffic.
+  On the same board, two SHT31 sensors at 0x44 sit behind a TCA9548A switch,
+  each on a channel that is two nets from 64 up: the switch claims its
+  channels, and a transaction to 0x44 reaches the sensor behind whichever
+  channel is open. Two devices at one address reached at once are named, and
+  the latest to claim it answers. An I2C bus is the chip's pads or nets,
+  never one of each.
+- An SPI device whose `MOSI` is a net another device's serial out drives
+  comes after that device on its chip select, as the board's two 74HC595
+  shift registers do: the emulator sends each transfer to the first, asks it
+  what it shifted out, and hands that to the next.
+- Serial lines and CAN buses between parts are in
+  [Wire a serial part](#wire-a-serial-part).
+- The board is refused when it loads if a `net` wire names a part it does
+  not place, a part with no pin wired to the net's number, fewer than two
+  parts or one part twice, or if two `net` wires have one number.
+
 ### Built-in devices and wires
 
 The board file can also place the emulator's own simple device models and
@@ -496,6 +595,20 @@ line. One file then describes the whole board:
   an empty file is a blank device (`touch nand.img`).
 - An `rmt-loopback` wire feeds RMT TX channel `tx` into RX channel `rx`, as
   `--rmt-loopback TX:RX` does. Channel numbers are the TRM's.
+- A `net` wire joins parts to one another: see
+  [Wire one part to another](#wire-one-part-to-another).
+- A `pads` wire joins two of the chip's own pads, `{ "type": "pads",
+  "pads": [17, 16] }`, and reads like one pad: what drives one, the
+  firmware or a part, reaches the other's input, each edge at its time, and
+  what a UART transmits on one reaches a receiver reading the other. A part
+  holding either pad decides both, as on one pad, low while any part holds
+  it low; otherwise a pad the firmware drives reads its own drive, and a
+  pad nothing drives reads low while the firmware holds the other low. Two
+  wires that share a pad are one wire. What does not cross: I2C, SPI and
+  TWAI between two of the chip's own controllers, a part's voltage into the
+  chip's ADC, a touch, and the PWM state a PWM reader on the other pad
+  would be sent. A pad the chip lacks, a pad joined to itself or a net from
+  64 up is refused.
 - Numbers may be JSON numbers or `"0x"` strings.
 - A board with only devices and wires, and no part, is fine.
 - A device on a port a part is wired to is not asked there. Parts win.
@@ -507,7 +620,8 @@ line. One file then describes the whole board:
 A device model that is not a `.wasm` part, such as a Python script or another
 simulator, can join the same board over `--cosim-tcp`. See
 [Co-simulation over TCP](HOST-INTERFACES.md#co-simulation-over-tcp). It sits
-beside the board's parts, and a pin one of them claims is refused to the other.
+beside the board's parts under the same claim rules: it shares a line they
+share, and a claim only one may hold, which they made first, is refused to it.
 
 ## Drive the parts while the firmware runs
 
@@ -590,11 +704,13 @@ The kinds you will see:
 | `UartTx` | bytes the firmware transmitted on a part's UART (`port`, `data`), up to 128 a message |
 | `UartRx` | bytes a serial part sent the firmware |
 | `TwaiBus` | how a TWAI controller stands on the CAN bus a part claimed (`online`, `listen_only`, `bitrate`, `data_bitrate`), when it changes |
-| `TwaiTx` | a frame the controller put on a part's CAN bus (`frame`, `acked`), stamped with the end of its EOF |
+| `TwaiTx` | a frame the controller put on a part's CAN bus (`frame`, `acked`), stamped with the end of its EOF; or a frame another part on the bus sent, stamped with its start |
 | `TwaiRx` | a frame a part sent on its CAN bus (`frame`; `error` for one destroyed on the bus) |
 | `PwmState` | the waveform on a pin a part reads as PWM (`pin`, `period_ns`, `high_ns`), when it changes |
+| `PwmDrive` | a PWM waveform a part drives on a net (`pin`, `period_ns`, `high_ns`), and the same message reaching the other parts on it |
+| `I2cSwitchState` | the channels an I2C switch part has open (`open`, bit N for channel N), from its poll after the write that set them |
 | `AnalogDrive` | the voltage an analog part holds on a pad (`pin`, `millivolts`) |
-| `AnalogWave` | voltages an analog part sends ahead, one every `period_ns` from the message's time (`pin`, `period_ns`, `millivolts`) |
+| `AnalogWave` | voltages an analog part sends ahead, one every `period_ns` from the message's time (`pin`, `period_ns`, `millivolts`), and their pieces reaching the other parts on its net |
 | `I2sFormat` | the rate, slots and slot width of one I2S direction, sent to the part on its data pad when the firmware starts it and when it changes (`receive` says which direction) |
 | `I2sOut`, `I2sIn` | samples the chip clocked out to a part, and samples a part supplied. Left out unless `--cosim-log-filter` names them: there is one of each per DMA buffer |
 | `DvpFormat`, `CsiFormat` | what the camera receiver looks like to the sensor part on it (`capturing`, `session`, and the XCLK or the lanes), when it changes |
@@ -603,7 +719,7 @@ The kinds you will see:
 | `ChipReset` | the chip was reset |
 | `EnDrive` | a part pulled the chip's EN pin low (`level` false) or let it go |
 | `EnLevel` | EN moved, whoever moved it: told to every part |
-| `PulseDrive` | a waveform a part played into a pin (`pin`, `first_level`, `widths_ns`) |
+| `PulseDrive` | a waveform a part played into a pin (`pin`, `first_level`, `widths_ns`), and its pieces reaching the other parts on its net |
 | `GpioEdges` | a run of edges of a pin a part reads as edges (`pin`, `first_level`, `widths_ns`), up to 512 widths |
 | `ClockSync` | the heartbeat, once per millisecond. Left out unless `--cosim-log-filter` names it |
 
@@ -636,7 +752,8 @@ impl Device for Led {
     fn configure(&mut self, config: &PartConfig) { self.pin = config.pins.get("A").copied(); }
     fn claims(&self) -> Vec<Claim> { Vec::new() }   // it drives nothing
     fn on_pins(&mut self, levels: u64, _now_ns: u64) {
-        if let Some(pin) = self.pin { self.lit = levels >> pin & 1 == 0; }   // active low
+        // A pin from 64 up is a net only parts are on, with no bit here.
+        if let Some(l) = self.pin.and_then(|p| levels.checked_shr(p)) { self.lit = l & 1 == 0; }   // active low
     }
     fn state(&self) -> Option<State> { Some(State::new().set("lit", self.lit)) }
 }
@@ -715,6 +832,19 @@ rustup target add wasm32-unknown-unknown
   its claim, and may say `cs_active_high`.
   [`examples/parts/eeprom93c46`](../../examples/parts/eeprom93c46) is one. It
   also drives a pin back, its busy signal, timed on the emulated clock.
+- **An I2C switch** claims the address it answers itself and, with
+  `i2c_switch(scl, sda, channels)`, its channels: each `(channel, scl, sda)`,
+  two nets from 64 up. After the write that opens channels, its `poll` returns
+  `open_channels(open, now)`, bit N for channel N; the emulator reads it
+  before the chip runs again and sends the next transactions to the devices
+  behind the open channels.
+  [`examples/parts/tca9548a`](../../examples/parts/tca9548a) is one.
+- **A device in an SPI chain** claims the chip select of the device before
+  it, with its `mosi_pin` the net that device's serial out (`miso_pin`)
+  drives. Its `on_bus` is handed what the device before it shifted out as
+  `tx`, and what it answers goes on down the chain; the last device's answer
+  is what the chip reads (`proto/PART_ABI.md`, "In a chain").
+  [`examples/parts/hc595`](../../examples/parts/hc595) is one.
 - **A serial device** claims its line with `serial(tx, rx)`, by its own TX and
   RX pins, sets `ON_MESSAGE = true`, takes what the chip sends in `on_uart`, and
   answers from `poll` with `transmit(bytes, now)`. The bytes come in pieces: a
@@ -724,7 +854,11 @@ rustup target add wasm32-unknown-unknown
 - **A part read as PWM** claims its pin with `reads_pwm(pins)`, sets
   `ON_MESSAGE = true`, and takes the period and high time in `on_pwm`. It is
   told only on a change, so it keeps what it was told; a period of 0 is no
-  waveform, and the pin's level is then the one `on_pins` reports.
+  waveform, and the pin's level is then the one `on_pins` reports. Wired to
+  another part's PWM output on a net from 64 up, it claims nothing there
+  (`reads_pwm_pin(pin)` gives no claim) and hears that part's waveform in
+  `on_pwm` the same way; a PWM output sends one with `pwm(pin, period_ns,
+  high_ns, now)`.
   [`examples/parts/sg90`](../../examples/parts/sg90) is a complete PWM part.
 
 - **An analog source** claims its pad with `analog(pin)` and, from `poll`,
@@ -888,8 +1022,27 @@ and `INPUTS` to the interactions it understands. An I2C part takes
 `config: { pins: PINS, addr: 0x45 }` when the board straps its address.
 
 Several parts are several workers, each under its own name in the object
-passed to `CosimPump`. Two parts may not drive the same pin, answer the same
-I2C address on the same pads, or sit on the same chip-select pad.
+passed to `CosimPump`. Parts may share a pad, as outputs share a line on a
+board: their levels AND, and the pad takes the latest voltage. Two parts may
+not answer the same I2C address on the same pads, or sit on the same
+chip-select pad unless one is chained after the other.
+
+Parts wired to one another are [nets](#wire-one-part-to-another), set on
+the emulator before the parts register:
+
+```js
+emu.cosim_links(JSON.stringify([{ net: 1, parts: ["knob", "adc"] }]));
+emu.join_pads(17, 16);
+```
+
+Each part is named as in `CosimPump` and has the net's number among its
+`pins`; the page checks that, since the workers hold the wiring. A call
+replaces every net the last one set, before or after `CosimPump` attaches,
+and throws on a table that is not nets: a net with fewer than two parts, a
+part named twice in one, or two nets with one number. A part's last drive is
+sent to a part accepted later, but one sent while no net named its part is
+not. `join_pads(a, b)` joins two of the chip's own pads, as a `pads` wire
+does, and throws for a pad the chip lacks or a pad joined to itself.
 
 ### Plug a part in and take it out while the firmware runs
 
@@ -958,7 +1111,8 @@ parts all go in later starts from `new CosimPump(emu)` and skips
 `cosim_service`, `cosim_has_consumer`, `cosim_take_outbound`,
 `cosim_push_inbound`, `cosim_awaiting_device`, `cosim_awaited` and
 `cosim_unplug`. A page using
-`CosimPump` does not call them directly.
+`CosimPump` does not call them directly. `cosim_links` is the page's own:
+`CosimPump` never calls it.
 
 ## Which versions work together
 
@@ -977,6 +1131,11 @@ Neither number moves for an addition. A part that uses something newer than
 the emulator it runs in is not refused: the emulator logs a message it does
 not take and the part's request does nothing. EN wiring is such an addition,
 new after 1.0.0: on 1.0.0 a board file with `"EN"` is refused as not a number.
+Nets between parts are another, new after 1.5.0: on 1.5.0 a board file with
+a `net` or `pads` wire is refused (`unknown variant`), a page has no
+`cosim_links` or `join_pads` to call, neither part host hands a part what
+another part drives, and a second part on a pad another part drives is
+refused.
 
 ## When something goes wrong
 
@@ -985,7 +1144,6 @@ new after 1.0.0: on 1.0.0 a board file with `"EN"` is refused as not a number.
 | `part is missing part_configure, ...` | the file is not a part, or was built for a different part ABI |
 | `part speaks ABI N; this host speaks M` | the part and this emulator release were built for different part ABIs; get matching versions |
 | `refused: protocol vN != emulator vM ...` | the part and the emulator speak different contract versions |
-| `refused: GPIO N is already driven by "NAME"` | two parts are wired to the same pin; NAME is the part that has it |
 | `refused: GPIO N is beyond this chip's M pins` | the part is wired to a pin this chip does not have |
 | `refused: GPIO N is not a pad this chip has` | the part is wired to a gap in the chip's pads: ESP32-S3 has no GPIO 22-25, ESP32-S31 no GPIO 29 or 41 |
 | `claims I2C 0xNN but exports no part_on_bus` (in the browser: `claims an I2C address ...`) | an I2C part built without its bus handler |
@@ -998,22 +1156,44 @@ new after 1.0.0: on 1.0.0 a board file with `"EN"` is refused as not a number.
 | `claims the serial line on GPIO T/R but exports no part_on_message` | a serial part built without its `part_on_message` export; a part made with `esp-part` always has one |
 | `reads GPIO N as PWM but exports no part_on_message` | a PWM part built without its `part_on_message` export; a part made with `esp-part` always has one |
 | `a PWM state for GPIO N to NAME was refused; it is sent again ...` | the link to the part was full; the waveform is sent again a millisecond later. Logged at the first and then at each doubling of the count |
+| `net N is the chip's GPIO N: the parts on it hear the PWM NAME drives, the chip does not` | a part drives PWM on a net a chip pad is on; no pad reads a waveform a part drives |
+| `NAME drives PWM on pin N, and no net joins it to another part there` | a part sent a `PwmDrive` for a pin no `net` wire joins to another part |
+| `wire net N: the board has no part named NAME` (or `part NAME has no pin wired to N`) | a `net` wire names a part the board does not place, or a part with no pin on the net's number |
+| `wire net N: a net wire names two parts or more` (or `a part is named twice`, `two net wires have this number`) | a `net` wire with fewer than two parts or one part twice, or two `net` wires with one number; a page's `cosim_links` throws the same |
+| `wire pads A, B: ...` | a `pads` wire on a pad the chip lacks, a pad joined to itself, or a net from 64 up |
+| `wire net N: part NAME exports no part_on_message, so what the other parts drive does not reach it` (in the browser: `part exports no part_on_message, so what another part drives on its net does not reach it`) | the part is on a net but cannot hear it; the board runs, and the part still drives the net |
+| `net N: NAME, OTHER all send on it, and not only levels: on a board that is a short ...` | parts send on a net from 64 up, not all of them levels; the other parts hear the latest |
+| `GPIO N: NAME, OTHER all send on it, and not only levels: on a board that is a short ...` | the same on a chip pad: the pad takes the latest voltage, and its digital input the AND of the levels |
+| `net N: NAME did not take what OTHER sent (said once)` | a part on the net has failed, or its link was full; it misses that drive |
+| `256 frames carried between parts in one pass; the rest wait for the next (said once)` | parts answer each other's drives at once, over and over; the rest are carried on the next pass |
+| `ignoring drive of GPIO N from NAME — OTHER claims it` (or `ignoring waveform on GPIO N from NAME — ...`) | a part drove a pin it did not claim and other parts do: a pin is driven by the parts whose claims name it, their levels ANDed; add the pin to the part's `drives` |
+| `ignoring drive of GPIO N — CHIP has M pins` (or `ignoring waveform on GPIO N — ...`) | a part drove a pin from 64 up that no `net` wire joins to another part, or a pin the chip does not have |
 | `refused: a UART claim has no tx_pin ...` | the serial part is wired without its `TX` or `RX`; pin names are case-sensitive |
-| `refused: GPIO N is already on the serial line of "NAME" ...` | two serial parts are wired to one pin; NAME is the part that has it |
+| `refused: UART is on T/R: a serial line is the chip's pads or nets only parts are on ...` | one of the part's serial pins is on a chip pad and the other on a net from 64 up |
 | `UART0 is the console, so NAME on GPIO T/R is not wired to it while it is` | the firmware put the part's pins on the console's UART; it is wired once the console moves to USB, or never |
 | `UART1 is a host bridge's (--uart-tcp, --uart1-tcp), so ...` | a socket bridge holds that UART; drop the bridge or move the part |
+| `NAME could not be sent N bytes FROM transmitted: it has failed, or its link is full ...` | a serial part missed bytes the chip or another part sent it |
+| `net N: a CAN bus only parts are on has no controller: ...` | parts on a CAN bus with no chip pad hear each other's frames, but none is told a bit rate or that the bus is up; a part that waits for that says nothing |
 | `refused: GPIO N has no ADC channel on this chip` | an analog part wired to a pad no ADC channel is bonded to |
-| `refused: GPIO N is already driven by "NAME" — one source per analog pad` | an analog part on a pad another part, NAME, drives |
-| `ignoring a voltage on GPIO N from NAME — it claims no analog pad there` | the part sent an `AnalogDrive` for a pad it did not claim |
+| `ignoring a voltage on GPIO N from NAME — it claims no analog pad there` (or `ignoring a wave on GPIO N ...`) | the part sent an `AnalogDrive` or an `AnalogWave` for a pad it did not claim, or for a pin from 64 up that no `net` wire joins to another part |
 | `GPIO N driven to M mV, above the pad's 3300 mV supply: taken as 3300` | an analog part's voltage is above the supply |
 | `refused: an SPI claim names no chip select (cs_pin) ...` | the SPI part is wired without its `CS`; pin names are case-sensitive |
-| `refused: SPI chip select GPIO N is already claimed by "NAME" ...` | two parts are wired to one chip-select pad; NAME is the part that has it |
+| `refused: SPI chip select GPIO N is already claimed by "NAME" ...` | two parts are wired to one chip-select pad, and the second is not chained after the first (its `MOSI` a net); NAME is the part that has it |
+| `SPI chip select GPIO N: NAME, OTHER all drive net M, the data of the next device in the chain` | two devices on one chip select drive the net the next device takes its data from |
+| `SPI chip select GPIO N: NAME, OTHER all take their data from net M; only OTHER, the latest to claim it, is handed it` | two devices on one chip select take their data from one net |
+| `SPI chip select GPIO N: NAME take their data from a net no device in the chain drives, ...` | a device's `MOSI` is a net no device on its chip select drives; it is not handed the transfer |
+| `SPI chip select GPIO N: the chain loops back to net M; it stops there` | a device's serial out leads back to the data in of a device before it |
+| `NAME answered SPI request N, which is out to OTHER; it is refused` | in a chain, a part answered a request the emulator sent to another part; its answer is dropped |
 | `a part did not answer within 5 s: an SPI read on bus B CS S, from NAME` | the part failed while answering a read, as for I2C below, with `BUS_OP_SPI` |
 | `A device model did not answer: an SPI read on bus B CS S, from NAME, which could not be asked ...` | the same, from the command-line emulator, which stops at once |
 | `NAME answered N bytes to a M-byte read on SPI bus B CS S; ...` | the part's answer is not the length the firmware reads: the rest reads 0xFF, or the extra is dropped. Logged at the first and then at each doubling of the count |
 | `NAME: the board gives it addr N (0xNN), an I2C address, but it claims none ...` | `addr` on a part that is no I2C device; it is ignored |
 | `refused: I2C 0xNN has no scl_pin ...` (or `sda_pin`) | the part is wired without `SCL` or `SDA`; the names are upper case |
 | `refused: I2C 0xNN on GPIO A/B is already claimed by "NAME" ...` | two parts are wired as the same device on the same bus; NAME is the one that has it |
+| `refused: I2C 0xNN is on A/B: a bus is the chip's pads or nets only parts are on ...` | one of the part's I2C pins is on a chip pad and the other on a net from 64 up |
+| `I2C 0xNN on port P: NAME, OTHER would all answer one transaction ...` | two devices at one address are reached at once on nets, as behind two open switch channels; the latest to claim it answers |
+| `refused: an I2C switch with no channel joins nothing to its bus` (or `a switch numbers its channels 0 to 31`, `... is named twice`, `a channel is two nets only parts are on ...`, `this consumer already claims one ...`) | an I2C switch part claims no channel, a channel past 31 or one twice, a channel on chip pads, or a second switch |
+| `ignoring which I2C switch channels are open from NAME — it claims no switch (I2cSwitchClaim)` | a part said which channels are open without claiming a switch |
 | `a part did not answer within 5 s: I2C 0xNN on port P, claimed by NAME` | the part failed while answering a transaction: a trap, a reply that does not decode or does not quote the request's `correlation_id` and `BUS_OP_I2C`, or a request too big for its buffer. The part's own error comes first |
 | `A device model did not answer: I2C 0xNN on port P, claimed by NAME, which could not be asked ...` | the same, from the command-line emulator, which stops at once. The part's error is logged before it |
 | `NAME claims I2C 0xNN on GPIO A/B, but the firmware never put an I2C bus on ...` | logged at the end of a command-line run: the board's `SCL`/`SDA` are not the pads the firmware gave its bus, which the message lists. The firmware found no such device |

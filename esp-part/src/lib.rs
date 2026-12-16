@@ -21,7 +21,8 @@
 //!     fn configure(&mut self, config: &PartConfig) { self.pin = config.pins.get("A").copied(); }
 //!     fn claims(&self) -> Vec<Claim> { Vec::new() }  // it drives nothing
 //!     fn on_pins(&mut self, levels: u64, _now_ns: u64) {
-//!         if let Some(pin) = self.pin { self.lit = levels >> pin & 1 == 0; }  // active low
+//!         // A pin from 64 up is a net only parts are on, with no bit here.
+//!         if let Some(l) = self.pin.and_then(|p| levels.checked_shr(p)) { self.lit = l & 1 == 0; }  // active low
 //!     }
 //!     fn state(&self) -> Option<State> { Some(State::new().set("lit", self.lit)) }
 //! }
@@ -47,8 +48,9 @@ pub mod proto {
 pub use proto::{
     bus_request, claim, emulator_message::Payload, AnalogClaim, AnalogDrive, AnalogWave, BusOp, BusReply,
     BusRequest, CamFrame, Claim, CsiClaim, CsiFormat, DvpClaim, DvpFormat, EmulatorMessage, EnClaim, EnDrive,
-    GpioClaim, GpioDrive, GpioEdges, I2cClaim, I2cTransaction, I2sClaim, I2sFormat, I2sIn, I2sOut, PartConfig,
-    PartState, PulseDrive, PwmState, Register, SpiClaim, SpiTransfer, UartClaim, UartRx, UartTx, VideoFormat,
+    GpioClaim, GpioDrive, GpioEdges, I2cChannel, I2cClaim, I2cSwitchClaim, I2cSwitchState, I2cTransaction, I2sClaim,
+    I2sFormat, I2sIn, I2sOut, PartConfig, PartState, PulseDrive, PwmDrive, PwmState, Register, SpiClaim, SpiTransfer,
+    UartClaim, UartRx, UartTx, VideoFormat,
 };
 pub use proto::{CanFrame, TwaiBus, TwaiClaim, TwaiRx, TwaiTx};
 
@@ -62,22 +64,40 @@ pub mod prelude {
     pub use crate::proto::{CanFrame, TwaiBus};
     pub use crate::{can_bus, can_send};
     pub use crate::{
-        analog, audio, camera, csi, drive, drive_en, drives, dvp, en, hold, i2s, play, reads_edges, reads_pwm,
-        samples, serial, set_value, transmit, watches, wave, Device, State,
+        analog, audio, camera, csi, drive, drive_en, drives, drives_pin, dvp, en, hold, i2c_switch, i2s, open_channels,
+        play, pwm, reads_edges, reads_edges_pin, reads_pwm, reads_pwm_pin,
+        samples, serial, set_value, transmit, watches, watches_pin, wave, Device, State,
     };
 }
 
-/// The claim to drive `pins` (bit N for GPIO N): the emulator refuses them
-/// to every other part.
+/// The claim to drive `pins` (bit N for GPIO N). Another part may drive them
+/// too: the levels AND, low while either holds a pin low. A pin from 64 up,
+/// a net only parts are on, has no bit and needs no claim: [`drives_pin`].
 pub fn drives(pins: u64) -> Claim {
     Claim { what: Some(claim::What::Gpio(GpioClaim { drive_pins: pins, watch_pins: 0, pwm_pins: 0, edge_pins: 0 })) }
 }
 
+/// The claim to drive the one pin `pin`, or none for a pin from 64 up: a net
+/// only parts are on, which the emulator carries to the other parts on it
+/// with no claim.
+pub fn drives_pin(pin: u32) -> Option<Claim> {
+    (pin < 64).then(|| drives(1 << pin))
+}
+
 /// The claim to be told every transition of `pins`, each at its own time,
 /// where a pin nobody watches arrives as its level once a tick. Not
-/// exclusive, and a pin the part drives may be watched too.
+/// exclusive, and a pin the part drives may be watched too. A pin from 64
+/// up has no bit: [`watches_pin`].
 pub fn watches(pins: u64) -> Claim {
     Claim { what: Some(claim::What::Gpio(GpioClaim { drive_pins: 0, watch_pins: pins, pwm_pins: 0, edge_pins: 0 })) }
+}
+
+/// The claim to watch the one pin `pin`, or none for a pin from 64 up: a net
+/// only parts are on, where another part's level reaches
+/// [`Device::on_level`] with no claim, and [`Device::on_pins`] has no bit
+/// for it (read a pin's level with `levels.checked_shr(pin)`).
+pub fn watches_pin(pin: u32) -> Option<Claim> {
+    (pin < 64).then(|| watches(1 << pin))
 }
 
 /// The claim to be told the waveform a PWM block puts on `pins` (bit N for
@@ -88,6 +108,13 @@ pub fn reads_pwm(pins: u64) -> Claim {
     Claim { what: Some(claim::What::Gpio(GpioClaim { drive_pins: 0, watch_pins: 0, pwm_pins: pins, edge_pins: 0 })) }
 }
 
+/// The claim to read the one pin `pin` as PWM, or none for a pin from 64 up:
+/// a net only parts are on, where another part's waveform ([`pwm`]) reaches
+/// [`Device::on_pwm`] with no claim.
+pub fn reads_pwm_pin(pin: u32) -> Option<Claim> {
+    (pin < 64).then(|| reads_pwm(1 << pin))
+}
+
 /// The claim to be told the edges of `pins` (bit N for GPIO N) in runs, each
 /// a first level and the widths after it, rather than a level at a time. Not
 /// exclusive. What a WS2812 strip or a reader of an IR LED claims; the runs
@@ -95,6 +122,13 @@ pub fn reads_pwm(pins: u64) -> Claim {
 /// bytes (`export_part!(Device, buffer = 4096)`).
 pub fn reads_edges(pins: u64) -> Claim {
     Claim { what: Some(claim::What::Gpio(GpioClaim { drive_pins: 0, watch_pins: 0, pwm_pins: 0, edge_pins: pins })) }
+}
+
+/// The claim to read the one pin `pin` as edges, or none for a pin from 64
+/// up: a net only parts are on, where another part's waveform ([`play`])
+/// reaches [`Device::on_edges`] with no claim.
+pub fn reads_edges_pin(pin: u32) -> Option<Claim> {
+    (pin < 64).then(|| reads_edges(1 << pin))
 }
 
 /// The claim to be the serial device whose own TX pin the board wired to pad
@@ -117,7 +151,8 @@ pub fn can_bus(txd: Option<u32>, rxd: Option<u32>) -> Claim {
 }
 
 /// The claim to put a voltage on analog pad `pin`: the emulator refuses a pad
-/// with no ADC channel, and a pad another part drives.
+/// with no ADC channel, and a pad another part drives. From 64 up `pin` is a
+/// link to other parts, with no pad on it: accepted, and binding nothing.
 pub fn analog(pin: u32) -> Claim {
     Claim { what: Some(claim::What::Analog(AnalogClaim { pin })) }
 }
@@ -185,9 +220,11 @@ pub trait Device: Default {
     /// claims a serial line ([`serial`]) and implements
     /// [`on_uart`](Self::on_uart), reads a pin as PWM ([`reads_pwm`]) and
     /// implements [`on_pwm`](Self::on_pwm), follows the chip's EN pin and
-    /// implements [`on_en`](Self::on_en), or claims an I2S data pad
+    /// implements [`on_en`](Self::on_en), claims an I2S data pad
     /// ([`i2s`]) and implements [`on_i2s_format`](Self::on_i2s_format) and, if
-    /// it listens, [`on_i2s_out`](Self::on_i2s_out). Left `false`,
+    /// it listens, [`on_i2s_out`](Self::on_i2s_out), or reads what another
+    /// part drives and implements [`on_analog`](Self::on_analog) or
+    /// [`on_level`](Self::on_level). Left `false`,
     /// `part_on_message` decodes nothing, which keeps the message decoder out
     /// of a part that is sent no messages.
     const ON_MESSAGE: bool = false;
@@ -200,9 +237,10 @@ pub trait Device: Default {
     /// What the part answers for: the pins it drives (`drives`), the I2C
     /// address or the SPI chip select it is, on the pins the board wired, the
     /// analog pads it puts a voltage on (`analog`); and the pins it wants
-    /// every transition of (`watches`). The emulator
-    /// refuses a claim another part holds, so two parts cannot fight over
-    /// one line. See `Register.claims` in `proto/esp_cosim.proto`.
+    /// every transition of (`watches`). The emulator refuses a claim no
+    /// board could wire, such as a second device at one I2C address on the
+    /// same pads; parts may share a pad, where their levels AND. See
+    /// `Register.claims` in `proto/esp_cosim.proto`.
     fn claims(&self) -> Vec<Claim>;
 
     /// Every pin's level, bit N for GPIO N, after the handshake, after a chip
@@ -226,7 +264,8 @@ pub trait Device: Default {
     /// SPI transfer to it. The reply must quote `request.correlation_id` and
     /// name its bus (`BusOp`). `None` answers nothing, which is right for an
     /// SPI transfer that reads nothing and a failure for anything else: the
-    /// chip is stopped waiting on it.
+    /// chip is stopped waiting on it. `poll` is asked next, and what it says
+    /// is sent before the reply.
     fn on_bus(&mut self, _request: &BusRequest) -> Option<BusReply> {
         None
     }
@@ -251,7 +290,9 @@ pub trait Device: Default {
     /// and high time in nanoseconds. A period of 0 is no waveform, and the
     /// pin's level is then the one [`on_pins`](Self::on_pins) reports; a high
     /// time of 0, or of the whole period, is a level the block holds. Keep
-    /// it: nothing is said again while it stays.
+    /// it: nothing is said again while it stays. Also the waveform another
+    /// part drives on the pin's net ([`pwm`]), period 0 once that part
+    /// leaves.
     fn on_pwm(&mut self, _state: &PwmState) {}
 
     /// A run of edges of a pin the part reads as edges: the pin reached
@@ -260,12 +301,36 @@ pub trait Device: Default {
     /// the edge that ends it. A run comes at most a heartbeat after its
     /// edges, and [`on_pins`](Self::on_pins) follows it with the pin's last
     /// level.
+    ///
+    /// Also a waveform another part plays on the pin's net ([`play`]), in
+    /// runs of at most 32 widths read the same way. `at_ns` is then that
+    /// part's time, which may be ahead of this part's, and no `on_pins`
+    /// follows.
     fn on_edges(&mut self, _pin: u32, _first_level: bool, _widths_ns: &[u32], _at_ns: u64) {}
 
     /// The chip's EN pin moved, whoever moved it: `false` and the chip is
     /// held in reset from `at_ns`, `true` and the last holder let go, the
     /// chip reset following. A part that pulls EN sees its own pulse here.
     fn on_en(&mut self, _level: bool, _at_ns: u64) {}
+
+    /// The millivolts another part drives on `pin`, a pin of this part's the
+    /// board wired to that part's output: a link between the two, numbered
+    /// from 64 up when no chip pad is on it. Said when it changes, and once
+    /// to a part that registers after it was said: keep it. `at_ns` is this
+    /// part's own time, the last [`poll`](Self::poll) or
+    /// [`on_pins`](Self::on_pins) gave, never the other part's.
+    fn on_analog(&mut self, _pin: u32, _millivolts: u32, _at_ns: u64) {}
+
+    /// The same for a level another part drives on `pin`.
+    fn on_level(&mut self, _pin: u32, _level: bool, _at_ns: u64) {}
+
+    /// Voltages another part drives on `pin` one period apart ([`wave`]):
+    /// `millivolts[k]` from `at_ns + k * period_ns`, the last until the next
+    /// voltage on the pin in time. `at_ns` is that part's time, which may be
+    /// ahead of this part's own: keep each voltage for the time it names. A
+    /// long run comes in pieces of at most 32, each stamped where the one
+    /// before ends. Not said again to a part that registers after it.
+    fn on_wave(&mut self, _pin: u32, _period_ns: u64, _millivolts: &[u32], _at_ns: u64) {}
 
     /// The layout of one direction of the I2S data pads the device claimed
     /// ([`audio::Frame::of`] reads it), once the firmware has started it and
@@ -379,6 +444,26 @@ impl State {
     }
 }
 
+/// The claim of an I2C switch on the bus at `scl`/`sda`, a mux such as the
+/// TCA9548A, with each channel the board wires as (its number, the nets of
+/// its SCL and SDA). The switch claims its own address with an
+/// [`I2cClaim`] too, and says which channels are open with
+/// [`open_channels`]; the emulator then asks a device behind a channel only
+/// while it is open.
+pub fn i2c_switch(scl: u32, sda: u32, channels: &[(u32, u32, u32)]) -> Claim {
+    let channels =
+        channels.iter().map(|&(channel, scl_pin, sda_pin)| I2cChannel { channel, scl_pin, sda_pin }).collect();
+    Claim { what: Some(claim::What::I2cSwitch(I2cSwitchClaim { scl_pin: Some(scl), sda_pin: Some(sda), channels })) }
+}
+
+/// Which channels of the part's switch are open, bit N for channel N, as
+/// [`Device::poll`] returns it. The host polls the part right after the
+/// `on_bus` that took the write and sends what it says before the reply, so
+/// the firmware's next transaction is routed by it.
+pub fn open_channels(open: u32, at_ns: u64) -> EmulatorMessage {
+    EmulatorMessage { sim_time_ns: at_ns, payload: Some(Payload::I2cSwitchState(I2cSwitchState { open })) }
+}
+
 /// A `GpioDrive` of `pin` to `level` at `at_ns`, as [`Device::poll`] returns
 /// it. Stamped with the time `poll` was given, it lands now.
 pub fn drive(pin: u32, level: bool, at_ns: u64) -> EmulatorMessage {
@@ -394,6 +479,14 @@ pub fn drive(pin: u32, level: bool, at_ns: u64) -> EmulatorMessage {
 pub fn play(pin: u32, first_level: bool, widths_ns: &[u32], at_ns: u64) -> EmulatorMessage {
     let wave = PulseDrive { pin, first_level, widths_ns: widths_ns.to_vec() };
     EmulatorMessage { sim_time_ns: at_ns, payload: Some(Payload::PulseDrive(wave)) }
+}
+
+/// A PWM waveform the part drives on `pin` from `at_ns`, as
+/// [`Device::poll`] returns it: one period of `period_ns` (0 for none), high
+/// for `high_ns` of it. Send it when it changes. It reaches the other parts
+/// on the pin's net, at their [`Device::on_pwm`], and never the chip.
+pub fn pwm(pin: u32, period_ns: u64, high_ns: u64, at_ns: u64) -> EmulatorMessage {
+    EmulatorMessage { sim_time_ns: at_ns, payload: Some(Payload::PwmDrive(PwmDrive { pin, period_ns, high_ns })) }
 }
 
 /// An `EnDrive` at `at_ns`, as [`Device::poll`] returns it: `false` pulls
@@ -980,12 +1073,15 @@ pub struct Part<D: Device, const N: usize> {
     /// would overflow a module's stack, which is a megabyte too.
     pub buffer: Box<[u8; N]>,
     pub device: D,
+    /// The last time the host gave, in `part_poll` or `part_on_pins`: what
+    /// another part's drive is handed at, since its stamp is that part's.
+    now_ns: u64,
 }
 
 impl<D: Device, const N: usize> Default for Part<D, N> {
     fn default() -> Self {
         let buffer = vec![0; N].into_boxed_slice().try_into().expect("N bytes");
-        Self { buffer, device: D::default() }
+        Self { buffer, device: D::default(), now_ns: 0 }
     }
 }
 
@@ -1063,12 +1159,30 @@ impl<D: Device, const N: usize> Part<D, N> {
                     self.device.on_can_frame(frame, msg.sim_time_ns)
                 }
             }
+            // What another part drives: the stamp is that part's (0 for a
+            // voltage, a time before a chip reset when it is sent again).
+            Some(Payload::AnalogDrive(a)) => self.device.on_analog(a.pin, a.millivolts, self.now_ns),
+            Some(Payload::GpioDrive(g)) => self.device.on_level(g.pin, g.level, self.now_ns),
+            Some(Payload::PwmDrive(d)) => {
+                self.device.on_pwm(&PwmState { pin: d.pin, period_ns: d.period_ns, high_ns: d.high_ns })
+            }
+            // A waveform and voltages over time keep their sender's start:
+            // the times they name, on the clock every part shares.
+            Some(Payload::PulseDrive(d)) => self.device.on_edges(d.pin, d.first_level, &d.widths_ns, msg.sim_time_ns),
+            Some(Payload::AnalogWave(w)) => self.device.on_wave(w.pin, w.period_ns, &w.millivolts, msg.sim_time_ns),
             _ => {}
         }
     }
 
+    /// `part_on_pins`.
+    pub fn on_pins(&mut self, levels: u64, now_ns: u64) {
+        self.now_ns = now_ns;
+        self.device.on_pins(levels, now_ns)
+    }
+
     /// `part_poll`.
     pub fn poll(&mut self, now_ns: u64) -> i32 {
+        self.now_ns = now_ns;
         match self.device.poll(now_ns) {
             Some(msg) => self.write(&msg),
             None => 0,
@@ -1101,7 +1215,7 @@ impl<D: Device, const N: usize> Part<D, N> {
     /// `part_video_in`: the first `len` bytes are the picture. `0` when the
     /// device kept it, else the length of why not, written over it.
     pub fn video_in(&mut self, len: i32) -> i32 {
-        let Self { buffer, device } = self;
+        let Self { buffer, device, .. } = self;
         let Err(why) = device.video_in(Self::frame(&buffer[..], len)) else { return 0 };
         let why = &why.as_bytes()[..why.len().min(N)];
         buffer[..why.len()].copy_from_slice(why);
@@ -1252,7 +1366,7 @@ macro_rules! export_part {
         }
         #[no_mangle]
         pub extern "C" fn part_on_pins(levels: u64, now_ns: u64) {
-            __ESP_PART.with(|p| p.device.on_pins(levels, now_ns))
+            __ESP_PART.with(|p| p.on_pins(levels, now_ns))
         }
         #[no_mangle]
         pub extern "C" fn part_on_bus(len: i32) -> i32 {
@@ -1335,6 +1449,19 @@ macro_rules! __export_part_sound {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_switch_claims_its_bus_and_each_channel_and_says_which_are_open() {
+        let Some(claim::What::I2cSwitch(w)) = i2c_switch(6, 5, &[(0, 65, 64), (3, 67, 66)]).what else {
+            panic!("not a switch claim")
+        };
+        assert_eq!((w.scl_pin, w.sda_pin), (Some(6), Some(5)));
+        let channels: Vec<_> = w.channels.iter().map(|c| (c.channel, c.scl_pin, c.sda_pin)).collect();
+        assert_eq!(channels, [(0, 65, 64), (3, 67, 66)]);
+        let said = open_channels(0b1001, 7);
+        assert_eq!(said.sim_time_ns, 7);
+        assert_eq!(said.payload, Some(Payload::I2cSwitchState(I2cSwitchState { open: 0b1001 })));
+    }
+
     /// A button: drives its pin low while pressed.
     #[derive(Default)]
     struct Button {
@@ -1349,7 +1476,7 @@ mod tests {
             self.pin = config.pins.get("A").copied();
         }
         fn claims(&self) -> Vec<Claim> {
-            self.pin.map(|p| drives(1 << p)).into_iter().collect()
+            self.pin.and_then(drives_pin).into_iter().collect()
         }
         fn poll(&mut self, now_ns: u64) -> Option<EmulatorMessage> {
             if self.down == self.reported {
@@ -1525,7 +1652,6 @@ mod tests {
     /// The markers export what they say, wired to the device.
     mod markers {
         use super::Loop;
-        use crate::Device;
         crate::export_part!(Loop, buffer = 64, hears, sounds);
 
         #[test]
@@ -1740,6 +1866,111 @@ mod tests {
         part.buffer[..told.len()].copy_from_slice(&told);
         part.on_message(told.len() as i32);
         assert_eq!(part.device.seen, [(false, 9)]);
+    }
+
+    #[test]
+    fn another_parts_waveform_and_voltages_keep_its_start() {
+        #[derive(Default)]
+        struct Reader {
+            edges: Vec<(u32, bool, Vec<u32>, u64)>,
+            waves: Vec<(u32, u64, Vec<u32>, u64)>,
+            levels: Vec<(u32, bool, u64)>,
+        }
+        impl Device for Reader {
+            const NAME: &'static str = "reader";
+            const ON_MESSAGE: bool = true;
+            fn configure(&mut self, _: &PartConfig) {}
+            fn claims(&self) -> Vec<Claim> {
+                reads_edges_pin(64).into_iter().collect()
+            }
+            fn on_edges(&mut self, pin: u32, first_level: bool, widths_ns: &[u32], at_ns: u64) {
+                self.edges.push((pin, first_level, widths_ns.to_vec(), at_ns));
+            }
+            fn on_wave(&mut self, pin: u32, period_ns: u64, millivolts: &[u32], at_ns: u64) {
+                self.waves.push((pin, period_ns, millivolts.to_vec(), at_ns));
+            }
+            fn on_level(&mut self, pin: u32, level: bool, at_ns: u64) {
+                self.levels.push((pin, level, at_ns));
+            }
+        }
+        assert!(Reader::default().claims().is_empty(), "a net from 64 up has no bit");
+        assert_eq!(reads_edges_pin(8), Some(reads_edges(1 << 8)));
+        let mut part = Part::<Reader, 256>::default();
+        let hand = |part: &mut Part<Reader, 256>, msg: EmulatorMessage| {
+            let msg = msg.encode_to_vec();
+            part.buffer[..msg.len()].copy_from_slice(&msg);
+            part.on_message(msg.len() as i32);
+        };
+        // The part's own time is 5000; the other part's start is ahead of it.
+        part.on_pins(u64::MAX, 5_000);
+        hand(&mut part, play(64, true, &[400, 850], 9_000));
+        hand(&mut part, wave(65, 1_000, vec![100, 200], 9_500));
+        assert_eq!(part.device.edges, [(64, true, vec![400, 850], 9_000)]);
+        assert_eq!(part.device.waves, [(65, 1_000, vec![100, 200], 9_500)]);
+        // Neither moved the part's own clock: a level after them is at 5000.
+        hand(&mut part, drive(64, false, 9_900));
+        assert_eq!(part.device.levels, [(64, false, 5_000)]);
+    }
+
+    #[test]
+    fn another_parts_waveform_reaches_on_pwm() {
+        #[derive(Default)]
+        struct Servo(Vec<PwmState>);
+        impl Device for Servo {
+            const NAME: &'static str = "servo";
+            const ON_MESSAGE: bool = true;
+            fn configure(&mut self, _: &PartConfig) {}
+            fn claims(&self) -> Vec<Claim> {
+                reads_pwm_pin(64).into_iter().collect()
+            }
+            fn on_pwm(&mut self, state: &PwmState) {
+                self.0.push(*state);
+            }
+        }
+        assert!(Servo::default().claims().is_empty(), "a net from 64 up has no bit");
+        assert_eq!(reads_pwm_pin(4), Some(reads_pwm(1 << 4)));
+        let mut part = Part::<Servo, 64>::default();
+        let msg = pwm(64, 20_000_000, 1_500_000, 9_000).encode_to_vec();
+        part.buffer[..msg.len()].copy_from_slice(&msg);
+        part.on_message(msg.len() as i32);
+        assert_eq!(part.device.0, [PwmState { pin: 64, period_ns: 20_000_000, high_ns: 1_500_000 }]);
+    }
+
+    #[test]
+    fn a_reader_is_handed_what_another_part_drives_at_its_own_time() {
+        #[derive(Default)]
+        struct Meter {
+            volts: Vec<(u32, u32, u64)>,
+            levels: Vec<(u32, bool, u64)>,
+        }
+        impl Device for Meter {
+            const NAME: &'static str = "meter";
+            const ON_MESSAGE: bool = true;
+            fn configure(&mut self, _: &PartConfig) {}
+            fn claims(&self) -> Vec<Claim> {
+                vec![]
+            }
+            fn on_analog(&mut self, pin: u32, millivolts: u32, at_ns: u64) {
+                self.volts.push((pin, millivolts, at_ns));
+            }
+            fn on_level(&mut self, pin: u32, level: bool, at_ns: u64) {
+                self.levels.push((pin, level, at_ns));
+            }
+        }
+        let mut part = Part::<Meter, 64>::default();
+        let hand = |part: &mut Part<Meter, 64>, stamp: u64, payload: Payload| {
+            let msg = EmulatorMessage { sim_time_ns: stamp, payload: Some(payload) }.encode_to_vec();
+            part.buffer[..msg.len()].copy_from_slice(&msg);
+            part.on_message(msg.len() as i32);
+        };
+        // A source stamps a voltage 0; a level sent again after a chip reset
+        // carries a time from before it. Neither is the reader's time.
+        part.on_pins(u64::MAX, 5_000);
+        hand(&mut part, 0, Payload::AnalogDrive(AnalogDrive { pin: 64, millivolts: 1650 }));
+        part.poll(6_000);
+        hand(&mut part, 90_000, Payload::GpioDrive(GpioDrive { pin: 65, level: true }));
+        assert_eq!(part.device.volts, [(64, 1650, 5_000)]);
+        assert_eq!(part.device.levels, [(65, true, 6_000)]);
     }
 
     #[test]

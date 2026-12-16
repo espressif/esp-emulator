@@ -144,6 +144,7 @@ void app_main(void)
 #endif
 #if EMU_TEST_PIE && !CONFIG_EMU_TEST_PIE_FULL
     RUN_TEST("pie",                    test_pie);
+    RUN_TEST("pie_hwloop",             test_pie_hwloop);
 #endif
 #if EMU_TEST_EE && !CONFIG_EMU_TEST_EE_FULL
     RUN_TEST("ee",                     test_ee);

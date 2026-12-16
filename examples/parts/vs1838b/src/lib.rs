@@ -118,7 +118,7 @@ impl Device for Vs1838b {
 
     /// `OUT`, where the board wired it.
     fn claims(&self) -> Vec<Claim> {
-        self.out.map(|pin| vec![drives(1 << pin)]).unwrap_or_default()
+        self.out.and_then(drives_pin).into_iter().collect()
     }
 
     /// A key's name presses it: `0` to `9`, `star`, `hash`, `up`, `down`,
@@ -334,5 +334,15 @@ mod tests {
             (s.get("address"), s.get("command"), s.get("frames"), s.get("key")),
             (Some("0"), Some("82"), Some("1"), Some("down"))
         );
+    }
+
+    #[test]
+    fn on_a_net_it_claims_nothing_and_drives_it() {
+        let mut ir = Vs1838b::default();
+        ir.configure(&PartConfig { pins: [(OUT.to_string(), 64)].into(), ..Default::default() });
+        assert!(ir.claims().is_empty(), "a net from 64 up has no bit to claim");
+        ir.on_input("1");
+        let msg = ir.poll(0).expect("the burst starts");
+        assert!(matches!(msg.payload, Some(Payload::GpioDrive(GpioDrive { pin: 64, .. }))), "{msg:?}");
     }
 }

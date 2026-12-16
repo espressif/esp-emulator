@@ -153,7 +153,7 @@ A page served over HTTPS (such as the hosted page) can use `ws://127.0.0.1` and 
 | `--max-flow-time SECS` | no limit; `3600` with `--public` | Close a flow that is open for SECS |
 | `--max-mib-per-hour N` | no limit; `100` with `--public` | Close the flows of a client address that moves N MiB in an hour, up and down together. Until the hour ends, the relay refuses that address new flows with `429 byte budget used` |
 | `--trusted-proxy CIDR` | none | For connections from CIDR, such as the origin-facing ranges of a CDN in front of the relay, the client address is the last `X-Forwarded-For` entry. Limits and log lines use that address. Needs `--proxy-client-ca` unless CIDR is loopback |
-| `--proxy-client-ca FILE` | none | A connection from a `--trusted-proxy` range must also show a TLS client certificate from a CA in the PEM file FILE, or the relay closes it with no reply. On a CDN, this is origin mutual TLS. Needs `--tls-cert` and `--trusted-proxy` |
+| `--proxy-client-ca FILE` | none | A connection from a `--trusted-proxy` range must also show a TLS client certificate from a CA in the PEM file FILE, or the relay closes it with no reply. On a CDN, this is origin mutual TLS. Needs `--tls-cert` and `--trusted-proxy`. `none` instead of FILE trusts the proxy without a certificate (and, with `--public`, without TLS). Use it only when the proxy alone can reach the relay's port, over a private network. Not when the port is open to a CDN's public addresses, which the CDN's other customers share |
 | `--idle-timeout SECS` | `300` | Close a flow with no data for SECS |
 | `--tls-cert FILE` | — | Serve `wss://` and `https://` with this PEM certificate chain. Reloaded when the files change |
 | `--tls-key FILE` | — | The PEM private key of `--tls-cert` |
@@ -219,7 +219,7 @@ Then open `http://127.0.0.1:8080/` in the browser. The **Network** panel shows e
 | Method | Description |
 |--------|-------------|
 | `net_set_relay(url)` | Relay the firmware's TCP, UDP, DNS and SNTP through the relay at `url` (`ws://`, `wss://`, `http://` or `https://`), and take the relay's port forwards. A `token` parameter in `url`, as in the URL that the relay prints (`ws://127.0.0.1:8787/?token=…`), goes on each request. Turns the NAT on and resets the open flows; the page gets a `TCP_CLOSE` abort for each flow that it held. `""` stops the relay. While a relay is set, `net_event_drain` returns only the `UDP6` events and those aborts |
-| `net_relay_state()` | `{ connected, unreachable, flows, refused: [{ host, port, udp, status, reason }], forwards: [{ host_port, guest_port }] }`, or `null` with no relay set |
+| `net_relay_state()` | `{ connected, unreachable, flows, refused: [{ host, port, udp, status, reason }], forwards: [{ host_port, guest_port }] }`, or `null` with no relay set. `connected` is true once a WebSocket to the relay opens. Until `GET /version` finds a relay that takes the page's token, the client asks it again, up to every 60 s. `unreachable` is true when the last request got no answer, or when `/version` came from a server that is not a relay or from a relay with another token; only a later `/version` or an open WebSocket clears the second. `/listen` is only for port forwards and changes neither |
 
 #### Relay protocol
 
@@ -429,7 +429,8 @@ The card stays in through `restart()`. The firmware sees a card of the image's l
 
 `set_console(mode)` chooses the stream `run_batch` returns, as `--console`
 does: `"auto"` (the default), `"uart0"`, `"usb-jtag"` or `"usb-cdc"`. Use it
-when a firmware logs to two streams and every line shows twice. It throws
+when a firmware logs to two streams and every line shows twice (`"auto"`
+already shows a line logged to UART0 and to a USB CDC-ACM port once). It throws
 for another word, and for `"usb-cdc"` on a chip with no USB-OTG port.
 
 ## Faults and firmware panics

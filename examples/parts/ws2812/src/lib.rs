@@ -12,6 +12,9 @@
 //! whose time is 50 us or more past the last edge, the line low. Runs come at
 //! most a heartbeat after their edges, so a frame shows within a millisecond
 //! of its end.
+//!
+//! On a net only parts are on (64 up), another part's waveform on DIN comes
+//! as the same runs, with no claim.
 
 use esp_part::prelude::*;
 
@@ -96,7 +99,7 @@ impl Device for Ws2812 {
 
     /// `DIN`, read as runs of edges.
     fn claims(&self) -> Vec<Claim> {
-        self.din.map(|pin| vec![reads_edges(1 << pin)]).unwrap_or_default()
+        self.din.and_then(reads_edges_pin).into_iter().collect()
     }
 
     fn on_edges(&mut self, pin: u32, first_level: bool, widths_ns: &[u32], at_ns: u64) {
@@ -198,6 +201,33 @@ mod tests {
         assert!(s.pixels.is_empty(), "not yet: the low has only begun");
         assert!(s.poll(end + 49_000).is_none());
         assert!(s.pixels.is_empty());
+        s.poll(end + 50_000);
+        assert_eq!(shown(&s), ["#ff0000", "#00ff00", "#0000ff", "#010203"]);
+    }
+
+    #[test]
+    fn on_a_net_it_claims_nothing_and_decodes_what_another_part_plays() {
+        let mut s = Ws2812::default();
+        s.configure(&PartConfig { pins: [(DIN.to_string(), 64)].into(), ..Default::default() });
+        assert!(s.claims().is_empty(), "a net from 64 up has no bit to claim");
+        s.on_edges(64, true, &wire(&FRAME, 60_000), 1_000);
+        assert_eq!(shown(&s), ["#ff0000", "#00ff00", "#0000ff", "#010203"]);
+    }
+
+    #[test]
+    fn a_run_another_part_stamped_ahead_shows_once_its_own_time_passes() {
+        let mut s = Ws2812::default();
+        s.configure(&PartConfig { pins: [(DIN.to_string(), 64)].into(), ..Default::default() });
+        let mut w = wire(&FRAME, 0);
+        w.pop(); // the run ends on the last fall: the low after it is open
+        let at = 1_000_000;
+        s.on_edges(64, true, &w, at);
+        let end = at + w.iter().map(|&x| x as u64).sum::<u64>();
+        // The strip's own time is still before the run.
+        assert!(s.poll(500).is_none());
+        assert!(s.pixels.is_empty());
+        s.poll(end + 49_000);
+        assert!(s.pixels.is_empty(), "not yet: the low has only begun");
         s.poll(end + 50_000);
         assert_eq!(shown(&s), ["#ff0000", "#00ff00", "#0000ff", "#010203"]);
     }

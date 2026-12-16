@@ -81,7 +81,7 @@ impl Device for Cst9220 {
     fn claims(&self) -> Vec<Claim> {
         let i2c = I2cClaim { addr: self.addr, scl_pin: self.scl, sda_pin: self.sda };
         let mut claims = vec![Claim { what: Some(claim::What::I2c(i2c)) }];
-        claims.extend(self.int.map(|int| drives(1 << int)));
+        claims.extend(self.int.and_then(drives_pin));
         claims
     }
 
@@ -308,5 +308,13 @@ mod tests {
         xfer(&mut t, &[0xD0, 0x00, ACK], 0);
         assert_eq!(report(&mut t), [0, 0, 0, 0, 0, 1, ACK], "the acknowledge was for the press");
         assert_eq!(report(&mut t), [0; 7]);
+    }
+
+    #[test]
+    fn its_int_on_a_net_claims_no_pad() {
+        let mut t = Cst9220::default();
+        let pins = [(SCL, 3), (SDA, 56), (INT, 64)].iter().map(|(n, p)| (n.to_string(), *p)).collect();
+        t.configure(&PartConfig { pins, ..Default::default() });
+        assert!(t.claims().iter().all(|c| !matches!(c.what, Some(claim::What::Gpio(_)))));
     }
 }

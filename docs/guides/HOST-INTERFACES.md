@@ -120,9 +120,11 @@ until something else drives it; EN it lets go. (A `.wasm` part taken off the
 board with `part NAME remove` lets go of its lines too.)
 
 `--cosim-tcp` goes with `--cosim-board`: the parts and the connections share
-one chip, and a pin one of them claims is refused to the other. The board's
-parts make their claims before the first connection is taken, so a client
-cannot take a pin from under a part.
+one chip, and a connection's claims follow a part's rules. On a line the
+board's parts share, it is one more part: it can hold a level low, set the
+latest voltage, or hear a shared serial or CAN line. A claim only one may
+hold, such as an I2C address on the chip's pads, is refused to it, since the
+board's parts make their claims before the first connection is taken.
 
 Both directions carry length-prefixed frames, `[len: u32 LE][frame]`. From
 the emulator, a frame is `[topic_len: u16 LE][topic][EmulatorMessage]`: a

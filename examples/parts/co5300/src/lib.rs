@@ -147,7 +147,7 @@ impl Device for Co5300 {
         let [d0, d1, d2, d3] = self.data;
         let spi = SpiClaim { cs_pin: self.cs, clk_pin: self.sck, mosi_pin: d0, miso_pin: d1, wp_pin: d2, hd_pin: d3, ..Default::default() };
         let mut claims = vec![Claim { what: Some(claim::What::Spi(spi)) }];
-        claims.extend(self.te.map(|te| drives(1 << te)));
+        claims.extend(self.te.and_then(drives_pin));
         claims
     }
 
@@ -512,5 +512,13 @@ mod tests {
             }
             other => panic!("expected a PulseDrive, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn its_te_on_a_net_claims_no_pad() {
+        let mut p = Co5300::default();
+        let pins = [(CS, 50), (SCK, 42), (D0, 36), (D1, 51), (D2, 35), (D3, 9), (TE, 64)];
+        p.configure(&PartConfig { pins: pins.iter().map(|(n, p)| (n.to_string(), *p)).collect(), ..Default::default() });
+        assert!(p.claims().iter().all(|c| !matches!(c.what, Some(claim::What::Gpio(_)))));
     }
 }

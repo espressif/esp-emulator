@@ -164,7 +164,9 @@ impl Device for Max98357a {
     /// Where the board wired the part.
     fn configure(&mut self, config: &PartConfig) {
         self.din = config.pins.get(DIN).copied();
-        self.sd_mode = config.pins.get(SD_MODE).copied();
+        // On a net from 64 up, unconnected: the part reads a level only
+        // from a chip pin.
+        self.sd_mode = config.pins.get(SD_MODE).copied().filter(|&p| p < 64);
         self.quiet();
     }
 
@@ -177,8 +179,8 @@ impl Device for Max98357a {
 
     fn on_pins(&mut self, levels: u64, now_ns: u64) {
         self.at(now_ns);
-        if let Some(pin) = self.sd_mode {
-            self.sd_high = levels >> pin & 1 == 1;
+        if let Some(sd) = self.sd_mode.and_then(|pin| levels.checked_shr(pin)) {
+            self.sd_high = sd & 1 == 1;
         }
     }
 
@@ -427,5 +429,13 @@ mod tests {
         assert_eq!(shown(&amp).0, "true");
         amp.poll(500_000_000);
         assert_eq!(shown(&amp).0, "false", "nothing for 300 ms");
+    }
+
+    #[test]
+    fn on_a_net_its_sd_mode_is_as_unwired() {
+        let mut a = amp(Some(64));
+        // GPIO 0 low, the bit a shift by 64 wraps to, is no shutdown.
+        a.on_pins(0, 0);
+        assert!(matches!(a.channel(), Channel::Mix));
     }
 }

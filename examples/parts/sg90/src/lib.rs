@@ -10,7 +10,9 @@
 //!
 //! The servo does not count edges: it claims its pin as PWM (`reads_pwm`), so
 //! the emulator tells it the period and the high time whenever they change,
-//! from LEDC or from an MCPWM generator alike.
+//! from LEDC or from an MCPWM generator alike. Wired to another part's PWM
+//! output on a net only parts are on (64 up), it claims nothing and hears
+//! that part's waveform the same way.
 //!
 //! `Sg90` is the device and knows nothing about WebAssembly. The
 //! `export_part!` line at the end makes it a part: the `esp-part` crate exports
@@ -72,12 +74,13 @@ impl Device for Sg90 {
 
     /// Where the board wired the part.
     fn configure(&mut self, config: &PartConfig) {
-        self.pin = config.pins.get(SIG).copied().filter(|&p| p < 64);
+        self.pin = config.pins.get(SIG).copied();
     }
 
-    /// Its signal pin, read as PWM. Nothing wired, nothing claimed.
+    /// Its signal pin, read as PWM. Nothing wired, nothing claimed; a net
+    /// only parts are on (64 up) needs no claim either.
     fn claims(&self) -> Vec<Claim> {
-        self.pin.map(|pin| reads_pwm(1 << pin)).into_iter().collect()
+        self.pin.and_then(reads_pwm_pin).into_iter().collect()
     }
 
     /// The waveform on the pin changed. The horn follows a pulse it holds
@@ -154,6 +157,18 @@ mod tests {
         let mut s = servo();
         s.on_pwm(&PwmState { pin: 5, period_ns: 20_000_000, high_ns: 2_000_000 });
         assert_eq!(s.angle, None);
+    }
+
+    #[test]
+    fn on_a_net_it_claims_nothing_and_follows_the_part_driving_it() {
+        let mut s = Sg90::default();
+        s.configure(&PartConfig { pins: [(SIG.to_string(), 64)].into(), ..Default::default() });
+        assert!(s.claims().is_empty(), "a net from 64 up has no bit to claim");
+        s.on_pwm(&PwmState { pin: 64, period_ns: 20_000_000, high_ns: 2_000_000 });
+        assert_eq!(s.angle, Some(180.0));
+        s.on_pwm(&PwmState { pin: 64, period_ns: 0, high_ns: 0 });
+        assert!(!s.is_driven(), "the driver left: no waveform");
+        assert_eq!(s.angle, Some(180.0), "and the horn stays");
     }
 
     #[test]

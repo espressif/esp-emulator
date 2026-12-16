@@ -150,7 +150,9 @@ impl Device for Inmp441 {
     /// Where the board wired the part.
     fn configure(&mut self, config: &PartConfig) {
         self.sd = config.pins.get(SD).copied();
-        self.lr = config.pins.get(LR).copied();
+        // On a net from 64 up, unconnected: the part reads a level only
+        // from a chip pin.
+        self.lr = config.pins.get(LR).copied().filter(|&p| p < 64);
     }
 
     /// Its data output, SD, is the chip's data input. A microphone the board
@@ -163,8 +165,8 @@ impl Device for Inmp441 {
     /// L/R is a strap: its level picks the half of the frame.
     fn on_pins(&mut self, levels: u64, now_ns: u64) {
         self.at(now_ns);
-        if let Some(lr) = self.lr {
-            self.right = levels >> lr & 1 == 1;
+        if let Some(lr) = self.lr.and_then(|lr| levels.checked_shr(lr)) {
+            self.right = lr & 1 == 1;
         }
     }
 
@@ -491,5 +493,14 @@ mod tests {
         assert_eq!(shown.get("level-dbfs"), Some("-90"));
         assert_eq!(shown.get("slot"), Some("left"));
         assert_eq!(shown.get("rate-hz"), Some("0"), "not told a format yet");
+    }
+
+    #[test]
+    fn on_a_net_its_l_r_strap_is_as_unwired() {
+        let mut mic = Inmp441::default();
+        mic.configure(&PartConfig { pins: [(SD.to_string(), 7), (LR.to_string(), 64)].into(), ..Default::default() });
+        // GPIO 0 high, the bit a shift by 64 wraps to, is not L/R.
+        mic.on_pins(u64::MAX, 0);
+        assert!(!mic.right, "unwired, L/R is low: the left half");
     }
 }

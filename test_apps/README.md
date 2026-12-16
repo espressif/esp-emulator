@@ -5,7 +5,7 @@ chain — mask ROM → 2nd-stage bootloader → app — on every supported chip.
 
 | App | What it exercises | Chips |
 |---|---|---|
-| `smoke/` | system info, NVS, flash, mmap, timers, FreeRTOS, pthread, esp_event, GPIO/RMT/LEDC/PCNT/ETM/I2C/I2S, SD card blocks written and read back (SDMMC host on P4, S3 and S31, SPI mode elsewhere), crypto (PSA, SHA/AES/HMAC/ECDSA), SMP, WiFi + DHCP, Ethernet + DHCP, BLE advertising, reset reasons, task watchdog, PIE against recorded silicon results (P4, S31), ESP32-S3 `ee.*` SIMD instructions against recorded silicon results | all |
+| `smoke/` | system info, NVS, flash, mmap, timers, FreeRTOS, pthread, esp_event, GPIO/RMT/LEDC/PCNT/ETM/I2C/I2S, SD card blocks written and read back (SDMMC host on P4, S3 and S31, SPI mode elsewhere), crypto (PSA, SHA/AES/HMAC/ECDSA), SMP, WiFi + DHCP, Ethernet + DHCP, BLE advertising, reset reasons, task watchdog, PIE against recorded silicon results and the hardware loop (P4, S31), ESP32-S3 `ee.*` SIMD instructions against recorded silicon results | all |
 | `http_throughput/` | HTTP download throughput over WiFi (Ethernet on P4) | c3, c5, c6, p4, s3, s31 |
 | `tee/` | ESP-TEE: secure storage, attestation, TEE/REE isolation | c5, c6, h2 |
 | `flash_enc/` | flash encryption: key generation, first-boot encryption, encrypted reads | all |
@@ -37,6 +37,9 @@ chain — mask ROM → 2nd-stage bootloader → app — on every supported chip.
 | `apsta_gateway/` | a soft AP of its own on 192.168.4.1/24 beside a station on the emulator's AP, with the emulator on `net=10.0.2.0/24` | c3, c5, c6, s3, s31 |
 | `adc_continuous/` | samples a voltage a potentiometer part holds on an ADC pad with the stock `adc_continuous` driver at 20 kHz, printing the conversion rate and the calibrated value once a second | all but esp32 |
 | `gpio_deep_sleep/` | enters deep sleep with a GPIO wake-up (`esp_deep_sleep_enable_gpio_wakeup`) until a button part on GPIO 3 pulls the pad low | c3 |
+| `twai_obd2/` | asks an OBD-II part on the CAN bus for the engine speed with the stock `esp_twai` driver; the firmware of the [OBD-II board](../examples/boards/obd2/README.md) | c3, c5, c6 |
+| `part_links/` | parts wired to one another: a knob read by the chip's ADC and by an ADS1115, two buttons on one pin, two SHT31 sensors at one address behind a TCA9548A switch, two chained 74HC595 shift registers, and UART1 read back through a jumper between two pads; the firmware of the [part-links board](../examples/boards/part-links/README.md) | s3 |
+| `undefined_insn/` | runs an instruction word that no instruction uses, on purpose: ESP-IDF's panic handler restarts the chip, and the second boot reports the panic reset | p4, s31 |
 
 ## Running the smoke app
 
@@ -59,12 +62,14 @@ and an `--idf-path` directory without `export.sh`.
 test_apps/run_smoke.sh                         # every chip this IDF can build
 test_apps/run_smoke.sh --chips esp32c3,esp32c6 # a subset
 test_apps/run_smoke.sh --idf-path "$IDF_PATH"  # local ESP-IDF
+test_apps/run_smoke.sh --list-chips            # the chips the script knows, one a line
 ```
 
 Build output and the emulator log for each chip land under `./out/smoke-<chip>/`
 (`--out DIR` to change). A chip the chosen IDF cannot target is reported as
-`SKIP`. `.github/workflows/release-smoke.yml` runs the same script against
-every published release with ESP-IDF master.
+`SKIP`. `.github/workflows/smoke.yml` runs the same script against every
+published release with ESP-IDF master, and against the latest release on a
+pull request that changes the smoke app, on the chips `--list-chips` prints.
 
 Per-chip pass counts differ because some cases only exist on some chips (BLE,
 WiFi, Ethernet, SMP); a count that differs *between* chips is expected, a

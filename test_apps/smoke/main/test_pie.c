@@ -127,5 +127,46 @@ bool test_pie(void)
     ESP_LOGI(TAG, "  pie: %d cases, %d differ from silicon", pie_n_cases, bad);
     return bad == 0;
 }
+/* A hardware loop whose body ends on a compressed instruction, as esp-dsp's
+ * dsps_dotprod_f32_arp4 builds it: the end distance (+14) is an odd number of
+ * halfwords. The loop words are .word, as in pie/cases.S, so the app needs no
+ * xesploop in -march. */
+bool test_pie_hwloop(void)
+{
+    register uint32_t n __asm__("a5") = 4;
+    uint32_t acc = 0, cnt = 0;
+
+    __asm__ volatile(".option push\n"
+                     ".option norvc\n"
+                     ".word 0x0077c02b\n" /* esp.lp.setup 0, a5, +14 */
+                     "addi %[acc], %[acc], 3\n"
+                     "addi %[cnt], %[cnt], 1\n"
+                     ".option rvc\n"
+                     "c.nop\n"
+                     "c.addi %[acc], 1\n" /* the loop end */
+                     ".option pop\n"
+                     : [acc] "+r"(acc), [cnt] "+r"(cnt)
+                     : "r"(n));
+    if (acc != 16 || cnt != 4) {
+        FAIL_MSG("pie_hwloop", "acc %" PRIu32 " (want 16), cnt %" PRIu32 " (want 4)", acc, cnt);
+        return false;
+    }
+
+    /* esp.lp.setupi: an immediate count and an odd halfword end (bit 15). */
+    acc = 0;
+    __asm__ volatile(".option push\n"
+                     ".option norvc\n"
+                     ".word 0x0051d02b\n" /* esp.lp.setupi 0, 5, +6 */
+                     ".option rvc\n"
+                     "c.nop\n"
+                     "c.addi %[acc], 1\n" /* the loop end */
+                     ".option pop\n"
+                     : [acc] "+r"(acc));
+    if (acc != 5) {
+        FAIL_MSG("pie_hwloop", "setupi acc %" PRIu32 " (want 5)", acc);
+        return false;
+    }
+    return true;
+}
 #endif /* CONFIG_EMU_TEST_PIE_FULL */
 #endif /* EMU_TEST_PIE */

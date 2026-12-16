@@ -32,7 +32,7 @@ more — a Rust `cdylib` does — and a host ignores what it does not know.
 (func (export "part_register")  (result i32))
 (func (export "part_on_pins")   (param i64 i64))
 (func (export "part_on_bus")    (param i32) (result i32))  ;; only if you claim an I2C address or an SPI chip select
-(func (export "part_on_message") (param i32))        ;; only if you are sent one-way messages (a serial line, a PWM pin, edges, I2S, a camera, a USB port)
+(func (export "part_on_message") (param i32))        ;; only if you are sent one-way messages (a serial line, a PWM pin, edges, I2S, a camera, a USB port, a net another part is on)
 (func (export "part_poll")      (param i64) (result i32))
 
 (func (export "part_on_input")  (param i32))
@@ -73,7 +73,8 @@ sensor's bus (`DvpClaim`, `CsiClaim`), or a USB port it is the host of
 export it is refused the same way, since what the chip transmits to it, or the
 waveform on its pin, would otherwise go nowhere. A microphone that only
 supplies samples needs it too: the format it is to supply arrives that way, as
-a camera sensor learns whether the receiver captures.
+a camera sensor learns whether the receiver captures. So does every part on a
+net another part drives ([What another part drives](#what-another-part-drives)).
 
 Three kinds of call carry the emulator's side, and a new channel fits one of
 them rather than adding an export: a pin moved (`part_on_pins`), a question
@@ -118,8 +119,10 @@ load        part_abi_version                     once; another version is refuse
 wire        part_configure  ->  part_register    once each, in this order
 handshake   part_on_pins(levels at accept)       once, if the emulator accepts
 run         part_on_pins                         after each pin change
-            part_on_bus                          on each transaction to an address
-                                                 or chip select this part claims
+            part_on_bus  ->  part_poll           on each transaction to an address
+                                                 or chip select this part claims;
+                                                 what the poll says is sent
+                                                 before the answer
             part_on_message  ->  part_poll       on each one-way message addressed
                                                  to this part: what the chip
                                                  transmits on its serial line,
@@ -259,6 +262,17 @@ probe.
 Only the part whose claim names the address is called. A request for an address
 nobody claims never reaches a part: the emulator NACKs it.
 
+#### Behind an I2C switch
+
+A device whose `I2cClaim` names two nets only parts are on, from 64 up, sits
+behind a switch: a part that claims those nets as one channel of an
+`I2cSwitchClaim`, beside the address it answers itself. The device is called
+only while that channel is open. The switch says which channels are open by
+returning an `I2cSwitchState` from `part_poll`. The host calls `part_poll`
+right after `part_on_bus` and sends what it says before the answer, so the
+emulator has it before the chip runs again. Two devices at one address behind two open channels would both
+answer: the emulator names them once, and the latest to claim it answers.
+
 #### On SPI
 
 The request carries an `SpiTransfer`, and one request is one transfer: chip
@@ -308,6 +322,31 @@ a line on, and each transfer goes to the part whose chip-select pad is at its
 selecting level as the transfer was clocked, low unless the claim's
 `cs_active_high` says otherwise.
 
+#### In a chain
+
+Several devices share one chip select when their data run from one to the
+next through nets only parts are on, as 74HC595 shift registers or MAX7219
+drivers do: the first takes its data from the chip's MOSI and drives a net
+from 64 up with its data out (its claim's `miso_pin`), the next names that
+net as its `mosi_pin`, and so on. The chip select may be one the
+controller drives or one the firmware drives as a GPIO, as for a single
+device. A chain is clocked full duplex, so the bytes clocked are the longer
+of `tx` and `rx_len`. The first device is asked for what it shifts out
+while the transfer goes in: a request with `rx_len` the number of bytes
+clocked, even for a write. Its answer goes into the next device as that
+device's `tx`, and so on down the chain. The last device is asked as the
+chip asked, and what it answers is what the chip reads, whether or not its
+claim names a MISO pad. A device that answers short, or with `ack = false`,
+leaves the line undriven for the rest: the next one gets `0xFF`.
+
+Only the data phase goes through a chain: `cmd` and `addr` reach the first
+device alone. Each device after it gets the chip's transfer with `tx` and
+`rx_len` replaced, its `pin_levels` and `cs_keep_active` as clocked. A read
+stops the chip until the last device answers. A write does not: each device
+after the first is handed it once the one before it has answered, which in
+the native host is in the same pass, and in a page or over a socket can be
+after frames the emulator has sent that device since.
+
 #### Either bus
 
 Take as long as you need: no emulated time passes until the answer is back, so
@@ -322,12 +361,14 @@ message, its `sim_time_ns` the instant it was sent and its payload saying what
 it is about. Nothing comes back, and nothing waits: the guest is not stopped,
 and a part with nothing to say says nothing. A part reads the payload's kind
 and ignores a kind it does not take, as a host ignores an export it does not
-know; a later channel adds kinds, not exports. Eleven kinds today:
+know; a later channel adds kinds, not exports. Eighteen kinds today:
 
 **`UartTx`**: what the chip transmitted on the serial line this part claimed
 (`UartClaim`), in order, as it left the TX FIFO, from the moment the
 firmware's driver put the UART on the claimed pads: what it sent before then
-reached no device, as on a board. The bytes arrive in pieces of at most 128:
+reached no device, as on a board. Also what another part sent on a line this
+part hears: another node of a shared line, or a part on the other end of a
+line between parts. The bytes arrive in pieces of at most 128:
 one frame may come in two calls and two frames in one, so a part that reads
 frames keeps what it has until a frame is whole.
 
@@ -348,7 +389,8 @@ the bus, at the claim and whenever that changes: whether it is on the bus at
 all (`online`), whether it only listens, and its bit rates. `TwaiTx` is one
 frame the controller sent, whole, stamped with the end of its EOF; the part's
 claim acknowledged it unless the claim is `silent`. A frame cut short by a
-bus error never arrives.
+bus error never arrives. On a bus several parts claim, each is a node: a
+`TwaiTx` is also a frame another node sent, stamped with its start.
 
 To send a frame, return a `TwaiRx` from `part_poll`. Its `sim_time_ns` is its
 start of frame, scheduled like a pin drive: a time already past starts at
@@ -357,7 +399,8 @@ the controller's it arbitrates by identifier. The controller receives it at
 the end of its EOF, a frame's length later at the controller's bit rate.
 Nothing in a `TwaiRx` need name the bus while the part claims one. A frame
 sent while the controller is off the bus, or before the firmware's driver
-has put a controller on the claimed pad, reaches nobody.
+has put a controller on the claimed pad, reaches no controller, and only the
+bus's other nodes get it.
 
 **`PwmState`**: the period and the high time, in nanoseconds, of what a PWM
 block (LEDC, or an MCPWM generator) now puts on a pin this part named in
@@ -411,6 +454,21 @@ holder let go, the chip reset following. A broadcast: every part that exports
 `part_on_message` is given it, whether it claims EN or not, and whoever moved
 the line, so a part that pulled EN sees its own pulse and one that shares the
 line sees the others'. Four bytes at most.
+
+**`AnalogDrive`**, **`GpioDrive`** and **`PwmDrive`**: what another part
+drives on a net this part is on, a voltage, a level or a PWM waveform (a
+period and a high time, as in `PwmState`): a voltage or a waveform as that
+part sent it, a level as the AND of what the other parts hold the net at.
+Its `sim_time_ns` is the other part's and no time of this one's: see
+[What another part drives](#what-another-part-drives).
+
+**`PulseDrive`** and **`AnalogWave`**: a waveform, or voltages over time,
+another part sends on a net this part is on, in pieces of at most 32
+widths or voltages, at most 195 bytes each. A waveform's pieces read as
+`GpioEdges` runs do: each starts with an edge, and the width between two
+is the gap between them. Each piece's `sim_time_ns` is the other part's:
+the time its first edge or voltage names, which may be ahead of this
+part's clock.
 
 **`I2sFormat`**: the layout of one direction of the I2S data pads this part
 claimed (`I2sClaim`): `receive` is false for what the chip transmits and true
@@ -857,6 +915,65 @@ it.
 - **Size.** An `AnalogWave` of 4096 voltages up to 3300 mV is at most 8,223
   bytes.
 
+## What another part drives
+
+A board can wire one part's output to another part's input with no chip pad
+between them: a potentiometer's wiper into an external ADC, a motion sensor's
+output into a relay. The board numbers that net and gives each part on it
+the number among its `pins`: from 64 up when no chip pad is on it, or the
+pad's own GPIO when the chip shares it. A board file wires one with a `net`
+wire, a page with `cosim_links`
+([PARTS.md](../docs/guides/PARTS.md#wire-one-part-to-another)).
+
+The part that drives a net does what it does for a pad, from `part_poll`:
+an `AnalogDrive`, claimed with an `AnalogClaim` on the net's number (from
+64 up it binds no pad), or a `GpioDrive`, which from 64 up needs no claim. A
+PWM output sends a `PwmDrive` when its waveform changes, with no claim; the
+chip never hears one, on any net, and one sent on a pin no net joins to
+another part is dropped, said once.
+The emulator hands what it drives to every other part on the net through
+`part_on_message`, written again from its fields, so nothing else the frame
+carried goes with it. Levels AND, as open-drain outputs on one line do: a
+part is sent a `GpioDrive` with the AND of the levels the *other* parts hold
+the net at, when that changes, stamped with the drive that changed it, and a
+net no other part holds rests high. A voltage or a PWM waveform goes on as
+it was sent, and the parts hear the latest. From 64 up the chip never sees
+any of it; below 64 it drives the pad as well. An `AnalogWave` or a
+`PulseDrive` is carried too, in pieces: an event rather than a state, it is
+not sent to a part accepted later. The levels AND in the order the drives
+reach the emulator, which is not always the order of their stamps.
+
+Several parts may send on one net, as outputs share a line on a board. From
+64 up, senders that are not all levels are named once (`net N: ... all send
+on it, and not only levels`): on a board that is a short, and the other
+parts hear the latest. On a net with a chip pad the endpoint names it, from
+the parts' claims on the pad.
+
+A part that reads a net:
+
+- **Exports `part_on_message`.** Without it, what the other parts drive does
+  not reach it: the native host says so when the board loads and runs the
+  board anyway, as a part that only sends needs nothing more; the browser
+  host says so once, when the first message is dropped.
+- **Takes no time from it.** Its `sim_time_ns` is the sender's: 0 for a
+  voltage, held from whenever it arrives; in a message sent again, a time
+  that may be before this part's clock or before a chip reset; and for a
+  waveform or voltages over time, the time they start, which may be ahead
+  of it. Act on a level, a voltage or a PWM waveform at the part's own last
+  `now_ns`, and on a waveform or voltages at the times they name, as both
+  hosts do; the calls after it keep the part's own time.
+- **Keeps it.** A source speaks only when its output changes, so a value
+  holds until the next message. A part accepted after the source last spoke
+  is sent that message right after its `RegisterAck`, and again if it
+  registers again. A chip reset changes nothing on a net: a source is a
+  device of its own, and keeps its output. A part that leaves while its
+  waveform is the latest leaves the others a `PwmDrive` of period 0.
+
+`esp-part` hands the three to `Device::on_analog`, `Device::on_level` and
+`Device::on_pwm`, and sends a waveform with `pwm(pin, period_ns, high_ns,
+at)`. It hands a waveform to `Device::on_edges` and voltages over time to
+`Device::on_wave`, each with its start.
+
 ## When the chip resets
 
 The firmware can reset the chip (`esp_restart`, a panic, a watchdog), and so
@@ -973,7 +1090,9 @@ nothing to do with real-world seconds.
 `now_ns` goes back only when the chip resets. A message can be stamped earlier
 than one the part already had, such as a run of edges from the tick that was
 still running when the last heartbeat went out: `part_on_message` gets it with
-its own `sim_time_ns`, and the calls after it keep the later `now_ns`.
+its own `sim_time_ns`, and the calls after it keep the later `now_ns`. What
+another part drives carries that part's stamp, which is no time of this part's
+at all ([What another part drives](#what-another-part-drives)).
 
 One warning: a part that loops forever inside a call is lost. In the browser it
 hangs the worker that runs it until the page terminates that worker, which the

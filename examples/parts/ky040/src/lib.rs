@@ -83,8 +83,7 @@ impl Device for Ky040 {
 
     /// Every line the board wired, and only those.
     fn claims(&self) -> Vec<Claim> {
-        let pins = [self.clk, self.dt, self.sw].into_iter().flatten().fold(0u64, |m, p| m | 1 << p);
-        if pins == 0 { Vec::new() } else { vec![drives(pins)] }
+        [self.clk, self.dt, self.sw].into_iter().flatten().filter_map(drives_pin).collect()
     }
 
     /// `cw` and `ccw` turn the knob one detent; `press` and `release` work
@@ -243,7 +242,7 @@ mod tests {
 
     #[test]
     fn it_claims_the_lines_it_is_wired_to_and_no_other() {
-        assert_eq!(wired().claims(), [drives(1 << PIN_CLK | 1 << PIN_DT | 1 << PIN_SW)]);
+        assert_eq!(wired().claims(), [drives(1 << PIN_CLK), drives(1 << PIN_DT), drives(1 << PIN_SW)]);
         let mut unwired = Ky040::default();
         assert!(unwired.claims().is_empty());
         unwired.on_input("cw");
@@ -258,5 +257,15 @@ mod tests {
         k.on_input("press");
         let s = k.state().unwrap();
         assert_eq!((s.get("position"), s.get("pressed")), (Some("-2"), Some("true")));
+    }
+
+    #[test]
+    fn on_nets_it_claims_nothing_and_drives_them() {
+        let mut k = Ky040::default();
+        let pins = [(CLK, 64), (DT, 65), (SW, 66)].map(|(n, p)| (n.to_string(), p));
+        k.configure(&PartConfig { pins: pins.into(), ..Default::default() });
+        assert!(k.claims().is_empty(), "a net from 64 up has no bit to claim");
+        k.on_input("press");
+        assert_eq!(drive_of(k.poll(1_000).unwrap()), (66, false, 1_000));
     }
 }

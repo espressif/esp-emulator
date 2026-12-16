@@ -39,12 +39,10 @@ impl Device for PushButton {
     }
 
     /// Which pins this part drives. Claiming a pin is what lets a part drive
-    /// it, and what stops a second part from driving it too.
+    /// it. Two buttons on one pin share it, as on a board: it is low while
+    /// either is pressed.
     fn claims(&self) -> Vec<Claim> {
-        self.pin
-            .map(|pin| drives(1 << pin))
-            .into_iter()
-            .collect()
+        self.pin.and_then(drives_pin).into_iter().collect()
     }
 
     /// Somebody used the part. The names are the part's own; the demo page
@@ -119,6 +117,14 @@ mod tests {
         let claims = wired_to(4).claims();
         assert_eq!(claims, [drives(1 << 4)]);
         assert!(PushButton::default().claims().is_empty(), "an unwired button claims nothing");
+    }
+
+    #[test]
+    fn on_a_net_only_parts_are_on_it_claims_nothing_and_still_drives_it() {
+        let mut button = wired_to(64);
+        assert!(button.claims().is_empty(), "64 is no pad: the emulator carries it to the parts on it");
+        button.on_input("press");
+        assert_eq!(drive(button.poll(1_000)), (64, false));
     }
 
     #[test]

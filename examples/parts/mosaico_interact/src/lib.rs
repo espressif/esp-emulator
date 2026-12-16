@@ -140,10 +140,7 @@ impl Device for Interact {
     fn claims(&self) -> Vec<Claim> {
         let i2c = I2cClaim { addr: self.addr, scl_pin: self.scl, sda_pin: self.sda };
         let mut claims = vec![Claim { what: Some(claim::What::I2c(i2c)) }];
-        let driven = self.keys.iter().chain([&self.pir]).filter_map(|l| l.pin).fold(0u64, |mask, pin| mask | 1 << pin);
-        if driven != 0 {
-            claims.push(drives(driven));
-        }
+        claims.extend(self.keys.iter().chain([&self.pir]).filter_map(|l| l.pin).filter_map(drives_pin));
         claims.extend(self.ldr.map(analog));
         claims
     }
@@ -334,5 +331,16 @@ mod tests {
         m.on_input("set:light=90");
         assert!(m.poll(0).is_none());
         assert_eq!(m.claims().len(), 1);
+    }
+
+    #[test]
+    fn its_keys_and_pir_on_nets_claim_no_pad_and_drive_them() {
+        let mut m = Interact::default();
+        let pins = [(SCL, 1), (SDA, 0), (KEY_L, 64), (KEY_R, 65), (PIR, 66), (LDR, 53)];
+        m.configure(&PartConfig { pins: pins.iter().map(|(n, p)| (n.to_string(), *p)).collect(), ..Default::default() });
+        assert!(m.claims().iter().all(|c| !matches!(c.what, Some(claim::What::Gpio(_)))));
+        m.on_input("press:l");
+        let msg = m.poll(0).expect("the key goes down");
+        assert!(matches!(msg.payload, Some(Payload::GpioDrive(GpioDrive { pin: 64, .. }))), "{msg:?}");
     }
 }
