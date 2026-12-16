@@ -43,7 +43,9 @@ Usage: esp-emu-relay [OPTIONS]
                          --proxy-client-ca, unless CIDR is a loopback range)
   --proxy-client-ca FILE a --trusted-proxy connection must also show a TLS client certificate from a
                          CA in this PEM file, because a CDN's addresses serve all its customers
-                         (needs --tls-cert)
+                         (needs --tls-cert); none only when the proxy alone can reach the
+                         relay's port, over a private network, not when the port is open to a
+                         CDN's public addresses
   --idle-timeout SECS    close a flow with no data for SECS (default 300)
   --tls-cert FILE        serve wss:// with this PEM certificate chain (needs --tls-key); the relay
                          loads it and its key again when the files change
@@ -62,8 +64,9 @@ with those on the command line, as if they were all given there.
 --public makes each TCP flow start with a TLS ClientHello whose server name passes --allow-host,
 refuses UDP flows, and with --trusted-proxy serves only the trusted proxies. It refuses to start
 without https:// --allow-origin origins (a * only as the first label of a name with three more labels),
-exact --allow-host names, --allow-port, --tls-cert and --proxy-client-ca for a --trusted-proxy, and
-with --allow-private or --forward. It answers /listen and /accept only when there are forwards.";
+exact --allow-host names, --allow-port, --tls-cert and --proxy-client-ca for a --trusted-proxy (with
+--proxy-client-ca none, neither TLS nor a CA file), and with --allow-private or --forward. It answers
+/listen and /accept only when there are forwards.";
 
 /// Defaults that --public sets when the options leave them unlimited.
 const PUBLIC_FLOW_TIME: Duration = Duration::from_secs(3600);
@@ -134,6 +137,8 @@ fn parse_args() -> Parsed {
     let mut bind = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let mut config = Config::default();
     let (mut cert, mut key, mut client_ca) = (None::<PathBuf>, None::<PathBuf>, None::<PathBuf>);
+    // --proxy-client-ca none: a firewall, not a certificate, restricts the trusted proxies
+    let mut proxy_by_network = false;
     let mut allow_private = false;
     let (mut public, mut check) = (false, false);
     let mut args = expand_config(std::env::args().skip(1)).into_iter();
@@ -180,6 +185,7 @@ fn parse_args() -> Parsed {
             "--idle-timeout" => config.idle = Duration::from_secs(number(&flag, &value)),
             "--tls-cert" => cert = Some(value.into()),
             "--tls-key" => key = Some(value.into()),
+            "--proxy-client-ca" if value == "none" => proxy_by_network = true,
             "--proxy-client-ca" => client_ca = Some(value.into()),
             "--token" => {
                 if !server::token_valid(&value) {
@@ -196,10 +202,13 @@ fn parse_args() -> Parsed {
         }
     }
     let loopback_only = config.trusted_proxies.iter().all(|c| c.is_loopback());
-    if client_ca.is_none() && !loopback_only {
-        usage_error("--trusted-proxy needs --proxy-client-ca, because a proxy's addresses can carry other customers' traffic; only a loopback range needs none");
+    if client_ca.is_some() && proxy_by_network {
+        usage_error("--proxy-client-ca takes a CA file or none, not both");
     }
-    if client_ca.is_some() && config.trusted_proxies.is_empty() {
+    if client_ca.is_none() && !proxy_by_network && !loopback_only {
+        usage_error("--trusted-proxy needs --proxy-client-ca FILE, or none (see --help)");
+    }
+    if (client_ca.is_some() || proxy_by_network) && config.trusted_proxies.is_empty() {
         usage_error("--proxy-client-ca needs --trusted-proxy, because it checks only the connections of a trusted proxy");
     }
     let tls_files = match (&cert, &key) {
@@ -215,6 +224,7 @@ fn parse_args() -> Parsed {
         _ => usage_error("--tls-cert and --tls-key go together"),
     };
     config.proxy_client_cert = client_ca.is_some();
+    config.proxy_by_network = proxy_by_network;
     // Any web page open in the browser could otherwise use the relay
     let token_from = match (&config.token, config.policy.origins.is_empty()) {
         (Some(_), _) => TokenFrom::Option,
@@ -268,7 +278,11 @@ fn print_settings(addr: SocketAddr, config: &Config, allow_private: bool, public
         println!("TLS server name: must pass the host list; no UDP flows");
     }
     if !config.trusted_proxies.is_empty() {
-        let cert = if config.proxy_client_cert { ", with a client certificate" } else { "" };
+        let cert = match (config.proxy_client_cert, config.proxy_by_network) {
+            (true, _) => ", with a client certificate",
+            (false, true) => ", without a certificate (a firewall restricts them)",
+            (false, false) => "",
+        };
         let only = if config.proxy_only { "; no other connections" } else { "" };
         println!("Trusted proxies: {} ranges{cert}{only}", config.trusted_proxies.len());
     }

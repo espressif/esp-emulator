@@ -46,6 +46,8 @@ pub struct Config {
     pub trusted_proxies: Vec<Cidr>,
     /// A connection from `trusted_proxies` must also show a TLS client certificate that `tls` verifies.
     pub proxy_client_cert: bool,
+    /// `trusted_proxies` show no certificate: a firewall lets only the proxy reach the relay.
+    pub proxy_by_network: bool,
     /// Serve only connections from `trusted_proxies`; any other closes at once.
     pub proxy_only: bool,
     /// Every request but `GET /version` must carry this as its `token` parameter.
@@ -76,6 +78,7 @@ impl Default for Config {
             require_sni: false,
             trusted_proxies: Vec::new(),
             proxy_client_cert: false,
+            proxy_by_network: false,
             proxy_only: false,
             token: None,
             head_timeout: Duration::from_secs(10),

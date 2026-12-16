@@ -4,6 +4,20 @@ The changes in each release of `esp-emu-relay`. The relay has its own version,
 apart from the emulator's: the first number changes when an emulator page that
 was built for the older relay cannot use the new one.
 
+## [2.1.0] - 2026-12-16
+
+This release fixes a crash of the Linux relay at a DNS lookup. It also adds a setting for a relay behind a proxy that cannot show a client certificate.
+
+The emulator page that works with relay 2.0.0 works with this relay too. Nothing changes in how you start it.
+
+### New
+
+- **A proxy without a client certificate**: `--proxy-client-ca none` trusts the proxies in `--trusted-proxy` without a client certificate. Use it only when a firewall or a private network lets nothing but the proxy reach the relay's port. Do not use it when the port is open to the public addresses of a CDN. With `--public`, the relay then needs no `--tls-cert`: the proxy serves `wss://` to the page.
+
+### Fixed
+
+- **Crash at a DNS lookup on Linux**: the Linux relay crashed when it looked up a host name, on a computer whose name service uses `mdns4_minimal` or `myhostname`. Many desktop Linux systems do. The Linux relay now looks names up in `/etc/hosts` and at the DNS servers in `/etc/resolv.conf` only. The download names are the same as before.
+
 ## [2.0.0] - 2026-12-03
 
 The relay now has a token, so that only your emulator page can use it. This release also adds a configuration file, limits for each client, and a `--public` mode for a relay that serves many users.

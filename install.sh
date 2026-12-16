@@ -43,7 +43,7 @@ FORCE=false
 NAME="esp-emu"
 # The relay release --relay installs, the version in esp-emu-relay/Cargo.toml
 # (the emulator's release tooling checks the two agree). --version picks another.
-RELAY_VERSION="2.0.0"
+RELAY_VERSION="2.1.0"
 QUIET=false
 
 usage() {

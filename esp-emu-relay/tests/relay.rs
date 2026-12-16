@@ -1456,6 +1456,45 @@ fn only_a_loopback_range_is_loopback() {
     assert!(!range("130.176.0.0/17").is_loopback());
 }
 
+#[test]
+fn a_public_relay_behind_a_firewall_needs_no_tls_or_client_ca() {
+    let no_cert = Config { tls: None, proxy_client_cert: false, ..public_config() };
+    assert_eq!(public_problems(&Config { proxy_by_network: true, ..no_cert.clone() }, false), Vec::<&str>::new());
+    let problems = public_problems(&no_cert, false);
+    assert!(problems.iter().any(|p| p.starts_with("--tls-cert")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.starts_with("--proxy-client-ca")), "{problems:?}");
+}
+
+#[test]
+fn proxy_client_ca_none_trusts_the_proxy_without_a_certificate() {
+    let relay = env!("CARGO_BIN_EXE_esp-emu-relay");
+    let check = |args: &[&str]| std::process::Command::new(relay).args(args).arg("--check-config").output().unwrap();
+    let stderr = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
+    let out = check(&["--trusted-proxy", "130.176.0.0/17", "--proxy-client-ca", "none"]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("without a certificate (a firewall restricts them)"));
+    let out = check(&["--trusted-proxy", "130.176.0.0/17"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("--trusted-proxy needs --proxy-client-ca"), "{}", stderr(&out));
+    let out = check(&["--proxy-client-ca", "none"]);
+    assert!(out.status.code() == Some(2) && stderr(&out).contains("needs --trusted-proxy"), "{}", stderr(&out));
+    let out = check(&["--trusted-proxy", "130.176.0.0/17", "--proxy-client-ca", "ca.pem", "--proxy-client-ca", "none"]);
+    assert!(out.status.code() == Some(2) && stderr(&out).contains("not both"), "{}", stderr(&out));
+
+    // A public relay over plain HTTP behind a firewalled proxy, from a configuration file
+    let file = std::env::temp_dir().join(format!("relay-proxy-none-{}.conf", std::process::id()));
+    let public = "public\nbind = 0.0.0.0\ntrusted-proxy = 130.176.0.0/17\nallow-origin = https://evaluation.example.com\n\
+                  allow-host = mqtt.example.com\nallow-port = 8883\n";
+    std::fs::write(&file, format!("{public}proxy-client-ca = none\n")).unwrap();
+    let out = check(&["--config", file.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("without a certificate (a firewall restricts them); no other connections"));
+    std::fs::write(&file, public).unwrap();
+    let out = check(&["--config", file.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2), "without none, it still needs a CA");
+    std::fs::remove_file(&file).unwrap();
+}
+
 // A certificate for `localhost` as PEM files in `dir`, overwriting the previous ones
 fn write_cert(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
     let rcgen::CertifiedKey { cert, signing_key } = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();

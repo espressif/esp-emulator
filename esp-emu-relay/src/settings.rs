@@ -107,10 +107,11 @@ pub fn public_problems(config: &Config, allow_private: bool) -> Vec<&'static str
     if !config.forwards.is_empty() {
         problems.push("no --forward: a public relay takes no connections to the firmware");
     }
-    if config.tls.is_none() {
+    // With --proxy-client-ca none, the proxy serves wss:// and a firewall keeps its connection to the relay private
+    if config.tls.is_none() && !config.proxy_by_network {
         problems.push("--tls-cert and --tls-key: serve wss://, also to a proxy in front of the relay");
     }
-    if !config.trusted_proxies.is_empty() && !config.proxy_client_cert {
+    if !config.trusted_proxies.is_empty() && !config.proxy_client_cert && !config.proxy_by_network {
         problems.push("--proxy-client-ca: a CDN's addresses serve all its customers, so a --trusted-proxy must show a certificate");
     }
     problems
