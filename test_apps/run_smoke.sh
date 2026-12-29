@@ -33,7 +33,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$HERE/smoke"
-ALL_CHIPS=(esp32 esp32c3 esp32c5 esp32c6 esp32h2 esp32p4 esp32s3 esp32s31)
+ALL_CHIPS=(esp32 esp32c3 esp32c5 esp32c6 esp32h2 esp32p4 esp32s2 esp32s3 esp32s31)
 
 EMU="${ESP_EMU:-esp-emu}"
 IMAGE="${ESP_EMU_IDF_DOCKER:-}"

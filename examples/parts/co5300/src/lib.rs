@@ -39,6 +39,8 @@ const OP_READ: u8 = 0x03;
 const SWRESET: u8 = 0x01;
 const SLPIN: u8 = 0x10;
 const SLPOUT: u8 = 0x11;
+const INVOFF: u8 = 0x20;
+const INVON: u8 = 0x21;
 const DISPOFF: u8 = 0x28;
 const DISPON: u8 = 0x29;
 const CASET: u8 = 0x2A;
@@ -46,9 +48,16 @@ const RASET: u8 = 0x2B;
 const RAMWR: u8 = 0x2C;
 const TEOFF: u8 = 0x34;
 const TEON: u8 = 0x35;
+const MADCTL: u8 = 0x36;
+const MY: u8 = 0x80;
+const MX: u8 = 0x40;
+const MV: u8 = 0x20;
+const BGR: u8 = 0x08;
 const COLMOD: u8 = 0x3A;
 const RAMWRC: u8 = 0x3C;
 const WRDISBV: u8 = 0x51;
+const WRCTRLD: u8 = 0x53;
+const BCTRL: u8 = 0x20;
 
 /// The panel refreshes 60 times a second; TE is high for the first
 /// millisecond of each refresh.
@@ -79,11 +88,14 @@ struct Co5300 {
     y: usize,
     /// Bytes a pixel (COLMOD): 2 for RGB565, 3 for RGB666 and RGB888.
     bpp: usize,
+    madctl: u8,
     /// A pixel's first bytes, when a transfer ended inside it.
     part: Vec<u8>,
     on: bool,
     asleep: bool,
+    inverted: bool,
     brightness: u8,
+    bctrl: bool,
     te_on: bool,
     /// When the TE run last sent ends.
     te_until: u64,
@@ -91,8 +103,8 @@ struct Co5300 {
     last_poll: u64,
     /// The rows changed since `render` last answered, first and last.
     dirty: Option<(usize, usize)>,
-    /// What the panel showed at the last `render`: lit, or dark.
-    shown_lit: bool,
+    /// Output settings at the last render (BGR, inversion, brightness).
+    shown: (bool, bool, u8),
     out: Vec<u8>,
 }
 
@@ -114,16 +126,19 @@ impl Default for Co5300 {
             x: 0,
             y: 0,
             bpp: 2,
+            madctl: 0,
             part: Vec::new(),
             on: false,
             asleep: true,
+            inverted: false,
             brightness: 0xFF,
+            bctrl: true,
             te_on: false,
             te_until: 0,
             last_poll: 0,
             // The first `render` draws the dark panel.
             dirty: Some((0, HEIGHT - 1)),
-            shown_lit: false,
+            shown: (false, false, 0),
             out: Vec::new(),
         }
     }
@@ -211,6 +226,7 @@ impl Device for Co5300 {
             State::new()
                 .set("on", self.lit())
                 .set("brightness", self.brightness)
+                .set("rendered_brightness", self.level())
                 .set("te", self.te_on)
                 .set("width", WIDTH)
                 .set("height", HEIGHT)
@@ -222,9 +238,11 @@ impl Device for Co5300 {
     /// rows top to bottom. A panel that is off or asleep is dark, whatever
     /// its memory holds.
     fn render(&mut self) -> Option<&[u8]> {
-        let lit = self.lit();
-        if lit != self.shown_lit {
-            self.shown_lit = lit;
+        let level = if self.lit() { self.level() } else { 0 };
+        let bgr = self.madctl & BGR != 0;
+        let output = (bgr, self.inverted, level);
+        if output != self.shown {
+            self.shown = output;
             self.dirty = Some((0, HEIGHT - 1));
         }
         let (first, last) = self.dirty.take()?;
@@ -235,16 +253,33 @@ impl Device for Co5300 {
             self.out.extend_from_slice(&(v as u16).to_le_bytes());
         }
         let rows = &self.fb[first * WIDTH * 4..(last + 1) * WIDTH * 4];
-        if lit {
-            self.out.extend_from_slice(rows);
-        } else {
+        if level == 0 {
             self.out.extend(rows.chunks_exact(4).flat_map(|_| [0, 0, 0, 0xFF]));
+        } else {
+            self.out.extend_from_slice(rows);
+            if bgr || self.inverted || level != 255 {
+                // WRDISBV §7.5.38: nonzero DBV gives (DBV + 1) / 256.
+                let gain = u16::from(level) + 1;
+                let mask = if self.inverted { 255 } else { 0 };
+                for p in self.out[HEADER..].chunks_exact_mut(4) {
+                    if bgr {
+                        p.swap(0, 2);
+                    }
+                    for c in &mut p[..3] {
+                        *c = ((u16::from(*c ^ mask) * gain + 128) >> 8) as u8;
+                    }
+                }
+            }
         }
         Some(&self.out)
     }
 }
 
 impl Co5300 {
+    fn level(&self) -> u8 {
+        if self.bctrl { self.brightness } else { 255 }
+    }
+
     fn lit(&self) -> bool {
         self.on && !self.asleep
     }
@@ -270,6 +305,8 @@ impl Co5300 {
             }
             SLPIN => self.asleep = true,
             SLPOUT => self.asleep = false,
+            INVOFF => self.inverted = false,
+            INVON => self.inverted = true,
             DISPOFF => self.on = false,
             DISPON => self.on = true,
             TEOFF => self.te_on = false,
@@ -300,6 +337,8 @@ impl Co5300 {
         match (self.cmd, a.len()) {
             (Some(CASET), 4) => self.cols = span(&a),
             (Some(RASET), 4) => self.rows = span(&a),
+            (Some(MADCTL), 1..) => self.madctl = a[0],
+            (Some(WRCTRLD), 1..) => self.bctrl = a[0] & BCTRL != 0,
             (Some(COLMOD), 1..) => self.bpp = if a[0] & 7 == 5 { 2 } else { 3 },
             (Some(WRDISBV), 1..) => self.brightness = a[0],
             _ => {}
@@ -338,8 +377,16 @@ impl Co5300 {
             [r, g, b] => [r, g, b],
             _ => return,
         };
-        let (x, y) = (self.x, self.y);
+        // MADCTL D5 is unnamed in §7.5.29. On ESP-Mosaico it exchanges
+        // axes before MX/MY. Keep the window cursor in the caller's coordinates.
+        let (mut x, mut y) = if self.madctl & MV != 0 { (self.y, self.x) } else { (self.x, self.y) };
         if x < WIDTH && y < HEIGHT {
+            if self.madctl & MX != 0 {
+                x = WIDTH - 1 - x;
+            }
+            if self.madctl & MY != 0 {
+                y = HEIGHT - 1 - y;
+            }
             let at = (y * WIDTH + x) * 4;
             if self.fb[at..at + 3] != rgb {
                 self.fb[at..at + 3].copy_from_slice(&rgb);
@@ -431,6 +478,66 @@ mod tests {
     }
 
     #[test]
+    fn madctl_maps_a_split_window_and_its_continuation_to_physical_rows() {
+        // Physical positions of red, green, blue in a 2 x 3 window at (140, 80).
+        for (mode, red, green, blue) in [
+            (0x00, (140, 80), (141, 80), (140, 81)),
+            (0x20, (80, 140), (80, 141), (81, 140)),
+            (0x40, (339, 80), (338, 80), (339, 81)),
+            (0x60, (399, 140), (399, 141), (398, 140)),
+            (0x80, (140, 399), (141, 399), (140, 398)),
+            (0xA0, (80, 339), (80, 338), (81, 339)),
+            (0xC0, (339, 399), (338, 399), (339, 398)),
+            (0xE0, (399, 339), (399, 338), (398, 339)),
+        ] {
+            let mut p = panel();
+            command(&mut p, SLPOUT, &[]);
+            command(&mut p, DISPON, &[]);
+            p.render();
+            command(&mut p, MADCTL, &[mode]);
+            assert!(p.render().is_none());
+            command(&mut p, CASET, &[0, 140, 0, 141]);
+            command(&mut p, RASET, &[0, 80, 0, 82]);
+            transfer(&mut p, &[OP_WRITE_QUAD, 0, RAMWR, 0, 0xF8], true);
+            transfer(&mut p, &[0, 7, 0xE0], false);
+            transfer(&mut p, &[OP_WRITE_QUAD, 0, RAMWRC, 0, 0, 31], false);
+            let (first, rows, px) = rendered(&mut p);
+            assert_eq!((first, rows), (red.1.min(green.1).min(blue.1), 2));
+            for (channel, (x, y)) in [red, green, blue].into_iter().enumerate() {
+                let at = ((y - first) * WIDTH + x) * 4;
+                let mut expected = [0, 0, 0, 255];
+                expected[channel] = 255;
+                assert_eq!(px[at..at + 4], expected, "MADCTL {mode:02x}");
+            }
+        }
+    }
+
+    #[test]
+    fn changing_direction_preserves_ram_but_bgr_recolours_old_and_new_pixels() {
+        let mut p = panel();
+        command(&mut p, SLPOUT, &[]);
+        command(&mut p, DISPON, &[]);
+        fill(&mut p, (0, 0), (0, 0), [0xF8, 0]);
+        p.render();
+        command(&mut p, MADCTL, &[0xE0]);
+        assert!(p.render().is_none());
+        fill(&mut p, (480, 480), (0, 0), [0, 31]);
+        assert!(p.render().is_none());
+        command(&mut p, MADCTL, &[0xE8]);
+        let (first, count, px) = rendered(&mut p);
+        assert_eq!((first, count), (0, HEIGHT));
+        assert_eq!(px[..4], [0, 0, 255, 255]);
+        fill(&mut p, (0, 0), (0, 0), [0, 31]);
+        let (first, count, px) = rendered(&mut p);
+        assert_eq!((first, count), (479, 1));
+        assert_eq!(px[479 * 4..], [255, 0, 0, 255]);
+        command(&mut p, MADCTL, &[0]);
+        let (_, _, px) = rendered(&mut p);
+        assert_eq!(px[..4], [255, 0, 0, 255]);
+        assert_eq!(px[px.len() - 4..], [0, 0, 255, 255]);
+    }
+
+    #[test]
     fn a_panel_that_is_off_is_dark_and_lights_with_what_it_holds() {
         let mut p = panel();
         fill(&mut p, (0, 0), (0, 0), [0xFF, 0xFF]);
@@ -478,6 +585,58 @@ mod tests {
         assert_eq!(p.poll(10 * run).unwrap().sim_time_ns, 10 * run);
         // A chip reset starts time over: the pulses start over with it.
         assert_eq!(p.poll(5_000).unwrap().sim_time_ns, 5_000);
+    }
+
+    #[test]
+    fn output_controls_redraw_without_overwriting_ram() {
+        let mut p = panel();
+        command(&mut p, SLPOUT, &[]);
+        command(&mut p, DISPON, &[]);
+        fill(&mut p, (0, 0), (0, 0), [0xF8, 0]);
+        p.render();
+        for (cmd, args, rgb) in [
+            (INVON, &[][..], [0, 255, 255]),
+            (WRDISBV, &[127], [0, 128, 128]),
+            (WRDISBV, &[0], [0, 0, 0]),
+            (WRCTRLD, &[0], [0, 255, 255]),
+            (INVOFF, &[], [255, 0, 0]),
+        ] {
+            command(&mut p, cmd, args);
+            let (first, count, px) = rendered(&mut p);
+            assert_eq!((first, count), (0, HEIGHT));
+            assert_eq!(px[..4], [rgb[0], rgb[1], rgb[2], 255]);
+            command(&mut p, cmd, args);
+            assert!(p.render().is_none());
+        }
+        command(&mut p, WRDISBV, &[31]);
+        assert!(p.render().is_none());
+        let state = p.state().unwrap();
+        assert_eq!(state.get("brightness"), Some("31"));
+        assert_eq!(state.get("rendered_brightness"), Some("255"));
+        command(&mut p, WRCTRLD, &[0x20]);
+        assert_eq!(p.state().unwrap().get("rendered_brightness"), Some("31"));
+        assert_eq!(rendered(&mut p).2[..4], [32, 0, 0, 255]);
+    }
+
+    #[test]
+    fn off_and_sleep_keep_the_picture_and_hide_writes_until_wake() {
+        let mut p = panel();
+        command(&mut p, SLPOUT, &[]);
+        command(&mut p, DISPON, &[]);
+        fill(&mut p, (0, 0), (0, 0), [0xF8, 0]);
+        p.render();
+        for (off, on, col) in [(DISPOFF, DISPON, 1), (SLPIN, SLPOUT, 2)] {
+            command(&mut p, off, &[]);
+            assert_eq!(rendered(&mut p).2[..4], [0, 0, 0, 255]);
+            fill(&mut p, (col, col), (0, 0), [0, 31]);
+            assert_eq!(rendered(&mut p).2[..12], [0, 0, 0, 255].repeat(3));
+            command(&mut p, on, &[]);
+            let (_, count, px) = rendered(&mut p);
+            assert_eq!(count, HEIGHT);
+            assert_eq!(px[..4], [255, 0, 0, 255]);
+            let i = usize::from(col) * 4;
+            assert_eq!(px[i..i + 4], [0, 0, 255, 255]);
+        }
     }
 
     #[test]

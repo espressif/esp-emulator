@@ -721,3 +721,87 @@
     EE_CASE 717, 1, wur.ua_state_3 a5    # 3309
     EE_CASE 718, 1, rur.gpio_out a5    # 3310
     EE_CASE 719, 1, wur.gpio_out a5    # 3311
+    EE_CASE 720, 0, lddec m1, a11    # 3320
+    EE_CASE 721, 0, ldinc m0, a2    # 3332
+    EE_CASE 722, 0, mul.aa.hh a6, a15    # 3344
+    EE_CASE 723, 0, mul.aa.hl a14, a9    # 3356
+    EE_CASE 724, 0, mul.aa.lh a11, a7    # 3368
+    EE_CASE 725, 0, mul.aa.ll a2, a11    # 3380
+    EE_CASE 726, 0, mul.ad.hh a15, m3    # 3392
+    EE_CASE 727, 0, mul.ad.hl a6, m3    # 3404
+    EE_CASE 728, 0, mul.ad.lh a13, m2    # 3416
+    EE_CASE 729, 0, mul.ad.ll a15, m3    # 3428
+    EE_CASE 730, 0, mul.da.hh m0, a3    # 3440
+    EE_CASE 731, 0, mul.da.hl m1, a6    # 3452
+    EE_CASE 732, 0, mul.da.lh m1, a9    # 3464
+    EE_CASE 733, 0, mul.da.ll m1, a3    # 3476
+    EE_CASE 734, 0, mul.dd.hh m0, m3    # 3488
+    EE_CASE 735, 0, mul.dd.hl m0, m2    # 3500
+    EE_CASE 736, 0, mul.dd.lh m1, m2    # 3512
+    EE_CASE 737, 0, mul.dd.ll m0, m2    # 3524
+    EE_CASE 738, 0, mul16s a15, a3, a2    # 3536
+    EE_CASE 739, 0, mul16u a15, a3, a13    # 3548
+    EE_CASE 740, 0, mula.aa.hh a4, a7    # 3560
+    EE_CASE 741, 0, mula.aa.hl a12, a2    # 3572
+    EE_CASE 742, 0, mula.aa.lh a11, a9    # 3584
+    EE_CASE 743, 0, mula.aa.ll a11, a2    # 3596
+    EE_CASE 744, 0, mula.ad.hh a2, m3    # 3608
+    EE_CASE 745, 0, mula.ad.hl a12, m2    # 3620
+    EE_CASE 746, 0, mula.ad.lh a4, m3    # 3632
+    EE_CASE 747, 0, mula.ad.ll a12, m3    # 3644
+    EE_CASE 748, 0, mula.da.hh m1, a2    # 3656
+    EE_CASE 749, 0, mula.da.hh.lddec m3, a4, m0, a15    # 3668
+    EE_CASE 750, 0, mula.da.hh.ldinc m0, a12, m1, a10    # 3680
+    EE_CASE 751, 0, mula.da.hl m0, a11    # 3692
+    EE_CASE 752, 0, mula.da.hl.lddec m3, a2, m1, a3    # 3704
+    EE_CASE 753, 0, mula.da.hl.ldinc m3, a9, m0, a15    # 3716
+    EE_CASE 754, 0, mula.da.lh m0, a3    # 3728
+    EE_CASE 755, 0, mula.da.lh.lddec m2, a2, m0, a10    # 3740
+    EE_CASE 756, 0, mula.da.lh.ldinc m3, a3, m1, a15    # 3752
+    EE_CASE 757, 0, mula.da.ll m1, a6    # 3764
+    EE_CASE 758, 0, mula.da.ll.lddec m1, a15, m0, a12    # 3776
+    EE_CASE 759, 0, mula.da.ll.ldinc m2, a13, m0, a11    # 3788
+    EE_CASE 760, 0, mula.dd.hh m1, m2    # 3800
+    EE_CASE 761, 0, mula.dd.hh.lddec m2, a14, m1, m3    # 3812
+    EE_CASE 762, 0, mula.dd.hh.ldinc m1, a8, m1, m3    # 3824
+    EE_CASE 763, 0, mula.dd.hl m0, m3    # 3836
+    EE_CASE 764, 0, mula.dd.hl.lddec m0, a4, m0, m2    # 3848
+    EE_CASE 765, 0, mula.dd.hl.ldinc m3, a2, m1, m3    # 3860
+    EE_CASE 766, 0, mula.dd.lh m1, m3    # 3872
+    EE_CASE 767, 0, mula.dd.lh.lddec m3, a14, m1, m3    # 3884
+    EE_CASE 768, 0, mula.dd.lh.ldinc m0, a9, m0, m3    # 3896
+    EE_CASE 769, 0, mula.dd.ll m0, m2    # 3908
+    EE_CASE 770, 0, mula.dd.ll.lddec m2, a8, m0, m2    # 3920
+    EE_CASE 771, 0, mula.dd.ll.ldinc m2, a2, m1, m3    # 3932
+    EE_CASE 772, 0, muls.aa.hh a10, a4    # 3944
+    EE_CASE 773, 0, muls.aa.hl a13, a9    # 3956
+    EE_CASE 774, 0, muls.aa.lh a4, a14    # 3968
+    EE_CASE 775, 0, muls.aa.ll a13, a8    # 3980
+    EE_CASE 776, 0, muls.ad.hh a4, m3    # 3992
+    EE_CASE 777, 0, muls.ad.hl a11, m2    # 4004
+    EE_CASE 778, 0, muls.ad.lh a2, m3    # 4016
+    EE_CASE 779, 0, muls.ad.ll a10, m3    # 4028
+    EE_CASE 780, 0, muls.da.hh m0, a7    # 4040
+    EE_CASE 781, 0, muls.da.hl m1, a2    # 4052
+    EE_CASE 782, 0, muls.da.lh m0, a9    # 4064
+    EE_CASE 783, 0, muls.da.ll m1, a8    # 4076
+    EE_CASE 784, 0, muls.dd.hh m1, m3    # 4088
+    EE_CASE 785, 0, muls.dd.hl m0, m3    # 4100
+    EE_CASE 786, 0, muls.dd.lh m1, m2    # 4112
+    EE_CASE 787, 0, muls.dd.ll m0, m3    # 4124
+    EE_CASE 788, 0, umul.aa.hh a10, a3    # 4136
+    EE_CASE 789, 0, umul.aa.hl a4, a7    # 4148
+    EE_CASE 790, 0, umul.aa.lh a3, a5    # 4160
+    EE_CASE 791, 0, umul.aa.ll a2, a9    # 4172
+    EE_CASE 792, 0, mula.da.hh.lddec m0, a9, m0, a4    # 4176
+    EE_CASE 793, 0, mula.da.hh.ldinc m0, a11, m0, a8    # 4180
+    EE_CASE 794, 0, mula.dd.hh.lddec m0, a12, m0, m2    # 4208
+    EE_CASE 795, 0, mula.dd.hh.ldinc m0, a15, m0, m2    # 4212
+    EE_CASE 796, 0, xsr.acclo a5    # 4256
+    EE_CASE 797, 0, wsr.acchi a5    # 4272
+    EE_CASE 798, 0, xsr.acchi a5    # 4280
+    EE_CASE 799, 0, xsr.m0 a5    # 4304
+    EE_CASE 800, 0, xsr.m1 a5    # 4328
+    EE_CASE 801, 0, xsr.m2 a5    # 4352
+    EE_CASE 802, 0, xsr.m3 a5    # 4376
+    EE_CASE 803, 1, lddec m2, a2    # 4384

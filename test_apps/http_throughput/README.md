@@ -94,7 +94,9 @@ default fallback on Linux too, but pass it explicitly for determinism.
 
 Measured with a 100 MB payload, `--net user`, release build of esp-emu. Every
 run transferred the full payload (`complete=1`). Absolute values scale with the
-host and esp-emu version; the WiFi-vs-Ethernet ratio is the stable signal.
+host and esp-emu version; the WiFi-vs-Ethernet ratio is the stable signal. The
+Ethernet figures predate the wire time the GMAC gives each frame: a 100 Mbps
+link now caps TCP at about 95 Mbit/s.
 
 | Chip      | Link     | Throughput (emulated) |
 |-----------|----------|-----------------------|

@@ -1,6 +1,6 @@
 # Browser Emulation Guide
 
-Run ESP32 and ESP32-C3/C5/C6/H2/P4/S3/S31 firmware in a web browser using the WASM build of ESP-EMU. Everything runs inside the tab: the firmware image never leaves your machine.
+Run ESP32 and ESP32-C3/C5/C6/H2/P4/S2/S3/S31 firmware in a web browser using the WASM build of ESP-EMU. Everything runs inside the tab: the firmware image never leaves your machine.
 
 ## Hosted page
 
@@ -41,7 +41,7 @@ The right-hand panel shows the machine live while it runs (refreshed a few times
 - **Performance** — instruction rate, emulated time (from the chip's CPU clock), how fast emulated time advances against the wall clock right now (about 1× while the firmware idles, since the browser build is paced to the host clock and `vTaskDelay` takes real time; below 1× in compute-bound code), total cycles, and a 30-second sparkline of the instruction rate. Hover the chart for a reading.
 - **Cores** — the program counter of each core. On the dual-core chips (P4, S3, S31) the second core shows as *held in reset* until the firmware releases it.
 - **GPIO** — one square per pad the chip has. A pad the firmware configured as an output is drawn in orange, filled when driven high. The others are inputs, high by default (pull-up); click one to drive it low or high, which the firmware sees through GPIO reads and interrupts.
-- **Registers** — the register file of core 0. RISC-V chips show `x0`–`x31` with their ABI names; the ESP32-S3 shows the Xtensa register window `a0`–`a15` plus `PS`, `SAR`, `WINDOWBASE`, `WINDOWSTART`, `EXCCAUSE`, `EXCVADDR`, `EPC1` and the loop registers. A value that changed since the previous refresh flashes orange.
+- **Registers** — the register file of core 0. RISC-V chips show `x0`–`x31` with their ABI names; ESP32, ESP32-S2 and ESP32-S3 show the Xtensa register window `a0`–`a15` plus `PS`, `SAR`, `WINDOWBASE`, `WINDOWSTART`, `EXCCAUSE`, `EXCVADDR`, `EPC1` and the loop registers. A value that changed since the previous refresh flashes orange.
 - **Memory** — a hex dump of any address (64 B to 1 KiB). Tick **Refresh while running** to watch a buffer change live. Unmapped bytes read as `00`.
 
 ## Virtual parts
@@ -375,7 +375,7 @@ After `run_until(n)`, `cycles()` has advanced by `n`, or by less when the run st
 
 ## Camera frames
 
-On ESP32-S3, P4 and S31 the page can be the sensor on the DVP camera receiver, and see the frames the firmware received.
+On ESP32-S2, S3, P4 and S31 the page can be the sensor on the DVP camera receiver, and see the frames the firmware received.
 
 | Method | What it does |
 |---|---|
@@ -420,7 +420,7 @@ A page gives the firmware an SD card, and saves it back, with two calls.
 | `sd_attach(image, options)` | Put in an SD card holding `image`, a `Uint8Array` of whole 512-byte blocks. `options` are the words of `--sd` after the file name: `""` for the SDMMC slot (ESP32-P4, S3, S31), `"cs=3"` for an SPI bus of any chip, and `ro`, `slot=N`, `cd=PIN`. Before `load_firmware` the firmware boots with the card in; later the card is put in while it runs. Throws for an image under 512 KiB, on a chip with no SDMMC host when there is no `cs=`, and when a card is already in |
 | `sd_eject()` | Take the card out while the firmware runs: the slot answers as an empty one. Throws with no card in. `sd_attach` then puts a card in again |
 | `sd_image()` | The card's image as the firmware left it, a `Uint8Array`, or `undefined` with no card |
-| `nand_attach(image, options)` | Put a serial NAND flash on an SPI bus. `image` is a `Uint8Array` saved by `nand_image`, or an empty one for a blank device. `options` are the words of `--nand` after the file name, such as `"cs=23"`. Call it before `load_firmware`; the device stays through `restart` |
+| `nand_attach(image, options)` | Put a serial NAND flash on an SPI bus. `image` is a `Uint8Array` saved by `nand_image`, or an empty one for a blank device. `options` are the words of `--nand` after the file name, such as `"cs=23"` or `"cs=23,chip=zb35q01c"`. Keep a separate image per NAND model. Call it before `load_firmware`; the device stays through `restart` |
 | `nand_image()` | The NAND's image as the firmware left it, a `Uint8Array`, or `undefined` with no device. It is as long as the last page written needs |
 
 The card stays in through `restart()`. The firmware sees a card of the image's last whole 512 KiB, as with `--sd`.

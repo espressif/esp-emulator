@@ -194,6 +194,11 @@ one of its pins there claims EN (`EnClaim`) and drives it with `EnDrive`,
 which holds the chip in reset while emulated time goes on; a part whose reset
 output the board put on a GPIO instead drives that pin as any other.
 
+Optional board-level key/value strings sit in `params`: settings such as a
+module's identity or mode that need to be in place before `part_register` or
+before the firmware probes the part, without racing an input after attach.
+Unknown keys are ignored by parts that do not use them.
+
 A `PartConfig` that does not fit the buffer is not sent, and the part never
 registers.
 
@@ -572,6 +577,21 @@ other message, followed by a poll, so the next transfer can go out at once.
   voids what the part knew of the device: the firmware detached it or the
   chip reset. Enumerate again at the next `UsbLink` that says attached.
 
+A part that claims a USB-OTG port as its device (`UsbDeviceClaim`) is what
+is plugged into a port the firmware runs as a USB host. A `UsbPort` tells it
+the port's power, bus resets and speed, and each thing the host asks arrives
+as a `UsbToken` through `part_on_message`, followed by a poll; the part
+answers with a `UsbReply` from `part_poll`, at once or at a later poll when
+it has something to send.
+
+- A bus reset (`UsbPort.resets` went up) puts the device back at address 0
+  and voids every token still open.
+- Answer a token for another address with `USB_HANDSHAKE_NONE`: the
+  emulator does not filter by address.
+- An OUT token carries all that is left of the host's transfer, and a
+  message that does not fit the buffer is not handed over: keep the
+  endpoint's transfers smaller than the buffer, envelope included.
+
 ### `part_poll(now_ns: i64) -> i32`
 
 How a part speaks without being asked. Write an `EmulatorMessage` into the
@@ -652,6 +672,13 @@ draws the part as the part wrote them. Their layout is the part's to state
 (the size, the pixel format, the order of the bytes), as its interactions'
 names are; a part that draws a screen may also show its size and format in
 `part_state`.
+
+The command-line emulator can keep such a screen as a picture
+(`part NAME screenshot`) when the part shows `width`, `height` and one of two
+values of `format`. `mono`: each answer is the whole screen, a bit a pixel,
+rows top to bottom, each row padded to a byte, the most significant bit
+leftmost, 1 lit. `rgba-rows`: each answer is four 16-bit little-endian words
+(first row, row count, width, height) and then those rows as RGBA.
 
 `0` means nothing is new since the part was last asked. Neither host keeps an
 answer, so whatever draws the part keeps what it drew, and each call is

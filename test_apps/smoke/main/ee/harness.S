@@ -1,8 +1,8 @@
 /*
  * Load and store the whole ESP32-S3 TIE state at a2 (ee.h): q0..q7
  * through the vector loads, QACC, ACCX, SAR_BYTE, FFT_BIT_WIDTH, GPIO_OUT and
- * UA_STATE through their user registers, SAR through WSR/RSR and f0..f15
- * through the FP loads. The generated cases call these with call8 around
+ * UA_STATE through their user registers, SAR through WSR/RSR, f0..f15
+ * through the FP loads, and the MAC16 ACCLO, ACCHI and m0..m3 through WSR/RSR. The generated cases call these with call8 around
  * the one instruction they test.
  */
     .text
@@ -77,6 +77,21 @@ ee_load_state:
     lsi     f13, a2, 260
     lsi     f14, a2, 264
     lsi     f15, a2, 268
+    movi    a3, 1360
+    add     a3, a2, a3
+    l32i    a4, a3, 0
+    wsr.acclo       a4
+    l32i    a4, a3, 4
+    wsr.acchi       a4
+    l32i    a4, a3, 8
+    wsr.m0          a4
+    l32i    a4, a3, 12
+    wsr.m1          a4
+    l32i    a4, a3, 16
+    wsr.m2          a4
+    l32i    a4, a3, 20
+    wsr.m3          a4
+    rsync
     retw
 
     .global ee_store_state
@@ -149,4 +164,18 @@ ee_store_state:
     ssi     f13, a2, 260
     ssi     f14, a2, 264
     ssi     f15, a2, 268
+    movi    a3, 1360
+    add     a3, a2, a3
+    rsr.acclo       a4
+    s32i    a4, a3, 0
+    rsr.acchi       a4
+    s32i    a4, a3, 4
+    rsr.m0          a4
+    s32i    a4, a3, 8
+    rsr.m1          a4
+    s32i    a4, a3, 12
+    rsr.m2          a4
+    s32i    a4, a3, 16
+    rsr.m3          a4
+    s32i    a4, a3, 20
     retw

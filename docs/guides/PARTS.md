@@ -51,7 +51,7 @@ serial line or a CAN bus ([Wire one part to another](#wire-one-part-to-another))
 | SSD1306 | a 128 x 64 OLED screen on I2C, read back through `part_render` | [part](../../examples/parts/ssd1306), [board](../../examples/boards/oled/README.md) |
 | DHT22 | a temperature and humidity sensor on one wire, its reply one timed waveform the firmware measures | [part](../../examples/parts/dht22), [board](../../examples/boards/dht/README.md) |
 | WS2812 | an LED strip the chip drives through RMT, its pin read in runs of edges | [part](../../examples/parts/ws2812), [board](../../examples/boards/ws2812/README.md) |
-| OV2640 | a camera sensor on DVP (ESP32-S3, P4, S31), which can be shown a picture | [part](../../examples/parts/ov2640), [board](../../examples/boards/camera/README.md) |
+| OV2640 | a camera sensor on DVP (ESP32-S2, S3, P4, S31), which can be shown a picture | [part](../../examples/parts/ov2640), [board](../../examples/boards/camera/README.md) |
 | OV5647 | a camera sensor on ESP32-P4's MIPI CSI link | [part](../../examples/parts/ov5647), [board](../../examples/boards/camera-p4/README.md) |
 | CO5300, CST9220, BQ27220 | the colour touch screen and the battery gauge of an ESP-Mosaico (ESP32-S31): a 480 x 480 AMOLED on QSPI read back through `part_render`, its touch panel and a fuel gauge on I2C | [screen](../../examples/parts/co5300), [touch](../../examples/parts/cst9220), [gauge](../../examples/parts/bq27220), [board](../../examples/boards/mosaico/README.md) |
 | Mosaico interaction module | a plug-in module found by its identity EEPROM, with two touch keys, a motion sensor and a light sensor | [part](../../examples/parts/mosaico_interact), [board](../../examples/boards/mosaico/README.md) |
@@ -191,6 +191,11 @@ the emulator which parts are on the board and where each one is wired:
   may take settings there too, such as a camera's `XCLK_HZ` or a panel's `W`
   and `H`: a value is handed to the part as it is, and only a pin the part
   claims is checked against the chip's pads.
+- `params` is an optional object mapping string parameter names to string
+  values (for example, `"params": { "type": "7" }`), handed once in
+  `PartConfig.params` before registration so board-level settings take effect
+  before the firmware probes the part. Values must be JSON strings; unknown keys
+  are ignored by parts that do not use them.
 
 Run it with `--cosim-board board.json`. As each part attaches, the log says
 how it is wired:
@@ -633,7 +638,7 @@ channel itself. The `part` commands are:
 | Command | What it does |
 |---|---|
 | `part list` | names every part on the board: `ok button sensor` |
-| `part NAME add MODULE [PIN=GPIO ...] [addr=N]` | plugs a part in while the firmware runs, as a board file's entry places it at start: `part sensor add sht31.wasm SCL=6 SDA=5`. `MODULE` is a path with no spaces, relative to the board file's directory; an absolute path is taken as it is. `PIN=EN` wires a pin to the chip's EN, and `addr=0x45` is the entry's `addr`. A part the chip refuses (a name or a pad already taken, a pad it does not have) answers `err: ...` and leaves the board as it was |
+| `part NAME add MODULE [PIN=GPIO ...] [addr=N] [param:KEY=VALUE ...]` | plugs a part in while the firmware runs, as a board file's entry places it at start: `part sensor add sht31.wasm SCL=6 SDA=5`. `MODULE` is a path with no spaces, relative to the board file's directory; an absolute path is taken as it is. `PIN=EN` wires a pin to the chip's EN, `addr=0x45` is the entry's `addr`, and `param:KEY=VALUE` sets an entry of `params`. A part the chip refuses (a name or a pad already taken, a pad it does not have) answers `err: ...` and leaves the board as it was |
 | `part NAME remove` | takes a part off the board: a line it drove is let go and rests on its pull, a voltage it held on an analog pad is gone, and an I2C address or chip select it answered has nobody on it. The same name can be plugged in again; a `--part-wav` recording or `--part-wav-in` feed of the part ends when it is taken out |
 | `part NAME input KIND` | an interaction, such as `press` or `warmer`. The part defines the names. Answers `ok` even for a name the part does not have, which it ignores |
 | `part NAME input KIND after MS` | the same, MS milliseconds of emulated time from now |
@@ -641,6 +646,7 @@ channel itself. The `part` commands are:
 | `part NAME input set:QUANTITY=VALUE` | sets a measured value directly: `part sensor input set:temperature=30.5` |
 | `part NAME state` | what the part shows: `ok pressed=false` for a button. A part that shows nothing answers `err: ... shows nothing` |
 | `part NAME render` | what the part draws that is new since it was last asked, in hex: `ok 0ff0...`, in the layout the part states. `ok` alone when nothing is new; a part that draws nothing answers `err: ... draws nothing` |
+| `part NAME screenshot [FILE]` | the whole screen a display part shows now: `ok 128x64 crc32=1a2b3c4d`, and with FILE the picture as a PNG. The checksum is the same whenever the picture is, so a test checks a screen by it. For a part that states `width`, `height` and `format` `mono` or `rgba-rows`, as the SSD1306 and CO5300 parts do. It takes what the part has to draw, so use `screenshot` or `render` on one part, not both |
 | `part NAME video-format` | what a camera part asks to be shown: `ok 320 240 JPEG 15` (width, height, fourcc, pictures a second). `ok` alone when it wants nothing now; a part that is shown nothing answers `err: ... is shown nothing` |
 | `part NAME video FILE` | shows the part the picture in FILE, whole, at the size `video-format` asked for: a JPEG file for a JPEG mode, else RGB888, which the part makes into its own layout. `ok` when it kept it, else `err:` and why not (another size, not a JPEG, a mode the firmware has left) |
 | `part clock` | the emulated time, in milliseconds |
@@ -1081,15 +1087,24 @@ parts all go in later starts from `new CosimPump(emu)` and skips
 | `removePart(name)` | Takes a part off the board, before the firmware runs or while it does: a line it drove is let go and rests on its pull, a voltage it held on an analog pad is gone, and an I2C address or chip select it answered has nobody on it. A transaction the firmware was waiting on it for fails as unanswered. Its `MessagePort` is closed and the `Worker` the pump was given for it is terminated. The same name can be added again. Throws when no part has that name. |
 | `waitForDevice(timeoutMs = 5000)` | Holds the firmware at reset until a part has registered. Resolves to `true`, or `false` on timeout. |
 | `pumpUntil(done, timeoutMs = 8000)` | The same, until `done()` returns true: for a page waiting on several parts. |
-| `start(onOutput, onError, hooks)` | Runs the firmware, paced to the wall clock. What a part says while the loop sleeps out its pacing is taken at once, with no emulated time passing, and a chip that was waiting on that part for a bus transaction goes on. `hooks.onBatch()`, if given, runs after every batch: where a page asks its parts for the sound they make. `onOutput` gets the UART output, one or more whole lines per call. `onError` is called once if a batch throws, if the machine faults (a CPU fault or an intercepted panic, the fault report as the error's message), or if a part has not answered a bus transaction after 5 s, and the loop stops; in the second case every `Worker` the pump was given is terminated first, so a spinning part does not go on taking a core. A restart the firmware asks for is performed; the parts stay attached. |
-| `stop()` | Stops the loop and flushes the last unfinished line to `onOutput`. |
+| `start(onOutput, onError, hooks)` | Runs the firmware, paced to the wall clock. What a part says while the loop sleeps out its pacing is taken at once, with no emulated time passing, and a chip that was waiting on that part for a bus transaction goes on. `onOutput` gets the UART output, one or more whole lines per call. `onError` is called once if a batch throws, if the machine faults (a CPU fault or an intercepted panic, the fault report as the error's message), or if a part has not answered a bus transaction after 5 s, and the loop stops; in the second case every `Worker` the pump was given is terminated first, so a spinning part does not go on taking a core. Restarts reported by `needs_restart()` are performed automatically while keeping attached parts connected; optional `hooks` are listed below. |
+| `stop()` | Stops the loop, releases the internal yielding `MessageChannel`, and flushes the last unfinished line to `onOutput`. Attached parts stay on the pump and `start()` can be called again. |
+| `dispose()` | Permanently tears down the pump: cancels any pending `waitForDevice` / `pumpUntil` wait, stops the loop, and attempts to unplug every attached part, close its port and terminate its `Worker`. Cleanup continues after errors; one error is rethrown, and multiple errors are reported in an `AggregateError`. If unplugging fails, the part may remain attached in the emulator. Safe to call more than once; a disposed pump cannot be restarted or accept new parts. |
 | `drain()` | Delivers every waiting frame to the parts. Only for a page that runs its own loop with `emu.run_batch` instead of `start`; such a page also decides how long to wait while `emu.cosim_awaiting_device()` says a part is answering. |
+
+**`CosimPump.start` hooks** (all optional):
+
+| Hook | What it does |
+|---|---|
+| `onBatch()` | Runs after every batch once its frames are drained and its UART output has been delivered: where a page asks its parts for the sound they make. |
+| `onBeforeRestart()` | Runs right before `emu.restart()` on any restart reported by `needs_restart()` (firmware `esp_restart`, panic, watchdog, or EN release). Attached parts stay connected and keep their own state; use this hook only for host-owned session state. Calling `stop()` inside this hook defers the restart until the next `start()`, which completes it before running any further guest instructions. |
+| `batchInstructions` | A `u32` integer (`1..0xFFFFFFFF`) or callback evaluated before each batch (out-of-range values fall back to `5000`). Controls host scheduling granularity only: very small batches add JS/WASM boundary and `MessageChannel` overhead, and `run_batch()` still fast-forwards across `WFI`/`WAITI` waits (use `run_until()` or a clock grant for strict emulated-time deadlines). |
 
 **`part-worker.js`** messages:
 
 | Direction | Message | Meaning |
 |---|---|---|
-| page → worker | `{ type: "start", port, module, config }` | Load the part. `port` is the worker's end of the part's `MessageChannel` (transfer it); `module` is the `.wasm` URL or its bytes as an `ArrayBuffer`; `config` is `{ pins: { NAME: gpio }, addr, enPins: [NAME] }`, with `addr` only for an I2C part that takes one and `enPins` naming the part's pins wired to the chip's EN. An SPI or serial part is wired by its pins alone. |
+| page → worker | `{ type: "start", port, module, config }` | Load the part. `port` is the worker's end of the part's `MessageChannel` (transfer it); `module` is the `.wasm` URL or its bytes as an `ArrayBuffer`; `config` is `{ pins: { NAME: gpio }, addr, enPins: [NAME], params: { KEY: "value" } }`, with `addr` only for an I2C part that takes one, `enPins` naming the part's pins wired to the chip's EN, and `params` carrying optional string board parameters. An SPI or serial part is wired by its pins alone. |
 | page → worker | `{ type: "input", kind }` | Somebody interacted with the part: `kind` is the interaction's name, such as `"press"`. |
 | page → worker | `{ type: "state" }` | Somebody is looking at the part: ask what it shows. |
 | worker → page | `{ type: "state", values }` | What the part shows, as `{ name: "value" }` in the part's own words, or `null` for a part that shows nothing. |
@@ -1145,7 +1160,7 @@ refused.
 | `part speaks ABI N; this host speaks M` | the part and this emulator release were built for different part ABIs; get matching versions |
 | `refused: protocol vN != emulator vM ...` | the part and the emulator speak different contract versions |
 | `refused: GPIO N is beyond this chip's M pins` | the part is wired to a pin this chip does not have |
-| `refused: GPIO N is not a pad this chip has` | the part is wired to a gap in the chip's pads: ESP32-S3 has no GPIO 22-25, ESP32-S31 no GPIO 29 or 41 |
+| `refused: GPIO N is not a pad this chip has` | the part is wired to a gap in the chip's pads: ESP32-S2 and ESP32-S3 have no GPIO 22-25, ESP32-S31 no GPIO 29 or 41 |
 | `claims I2C 0xNN but exports no part_on_bus` (in the browser: `claims an I2C address ...`) | an I2C part built without its bus handler |
 | `claims the SPI chip select on GPIO N but exports no part_on_bus` (in the browser: `claims an SPI chip select ...`) | the same, for an SPI part |
 | `reads GPIO N as edges but exports no part_on_message` | a part that reads edges built without its `part_on_message` export |

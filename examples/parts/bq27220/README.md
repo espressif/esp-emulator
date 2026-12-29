@@ -14,7 +14,7 @@ low byte first:
 |---|---|
 | `06h` | Temperature, in 0.1 K |
 | `08h` | Voltage, in mV |
-| `0Ah` | Battery status: discharging, full |
+| `0Ah` | Battery status: discharging, battery present (`BATTPRES`), full |
 | `0Ch` | Current, in mA, below zero while discharging |
 | `10h`, `12h` | Remaining and full-charge capacity, in mAh |
 | `2Ch`, `2Eh` | State of charge and state of health, in percent |
@@ -36,14 +36,16 @@ gauge.
 | `set:voltage=<mV>` | the battery voltage |
 | `set:current=<mA>` | the current, below zero while discharging |
 | `set:temperature=<°C>` | the temperature |
+| `set:present=<0\|1>` | battery presence (`BATTPRES` in `BatteryStatus`) |
 
 From the command line, with `--control-tcp`: `part gauge input set:charge=15`.
-`state` shows the four values. The battery starts at 80 %, 3900 mV, at rest,
+`state` shows the five values. The battery starts present at 80 %, 3900 mV, at rest,
 25 °C.
 
 ## What it does not model
 
 - The battery itself: the charge does not fall as current flows.
+- Battery-detection state machines (`BIEnable`, `BAT_INSERT()`, `BAT_REMOVE()`). `set:present=0` only clears `BatteryStatus.BATTPRES`; voltage, charge, current and the other status flags remain controlled independently by their own inputs.
 - Other `Control()` subcommands, which answer zero, and calibration.
 - What the data memory means. A driver can unseal the gauge with the keys
   it ships with, enter CONFIG UPDATE and write its battery profile, and it

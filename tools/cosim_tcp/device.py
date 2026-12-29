@@ -92,6 +92,12 @@ class Device:
     def usb_result(self, ident, status, data, sent):
         """How a transfer it ran as the USB host ended."""
 
+    def usb_port(self, powered, resets, speed):
+        """The host port it is plugged into changed: VBUS, a bus reset."""
+
+    def usb_token(self, ident, address, endpoint, setup, data, length, max_packet):
+        """The chip's USB host asks something of it: answer with `usb_reply`."""
+
     def time_waiting(self, at):
         """The chip used up what a clock holder granted and stopped at `at` ns."""
 
@@ -195,6 +201,10 @@ class Session:
         answer comes to `usb_result`, quoting `ident`."""
         at = self.now if at is None else at
         self.send(wire.usb_transfer(at, ident, endpoint, setup, data, length, timeout_us))
+
+    def usb_reply(self, ident, handshake="ack", data=b"", taken=0):
+        """Answer the token `ident` as the USB device."""
+        self.send(wire.usb_reply(self.now, ident, handshake, data, taken))
 
     def grant(self, advance_ns):
         """As a clock holder, let the chip run `advance_ns` more."""

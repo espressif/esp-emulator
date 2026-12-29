@@ -4,74 +4,168 @@ Every `esp-emu` flag, and the emulator-side settings firmware cannot choose for 
 
 ## CLI Options
 
+The sections are those of `esp-emu --help`.
+
+### Required
+
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--chip <CHIP>` | (required) | Target chip: `esp32c3`, `esp32c5`, `esp32c6`, `esp32h2`, `esp32p4`, `esp32s3`, or `esp32s31` |
+| `--chip <CHIP>` | (required) | Target chip: `esp32`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32h2`, `esp32p4`, `esp32s2`, `esp32s3` or `esp32s31` |
 | `--firmware <PATH>` | (required, except in download mode) | Path to merged flash image: raw, or Intel HEX from `esptool merge-bin --format hex` (detected from the contents) |
-| `--rom <PATH>` | embedded | Path to ROM ELF file (overrides the built-in default for `--chip`) |
-| `--core-rom <NAME=PATH>` | embedded | ROM ELF of a core that boots its own mask ROM, replacing the embedded one. Repeatable. A `NAME` the chip has no core for is an error; no chip has such a core yet. |
-| `--elf <PATH>...` | — | Application ELF(s) for BLE/Thread interception, panic intercepts and symbolised backtraces (e.g. `build/project.elf`). At app start the emulator reads the ELF SHA-256 the running app's descriptor records and uses the ELF it names, so pass both builds for an OTA test (`--elf old.elf new.elf`) and the new build's ELF takes over at the reboot. A `strip --strip-debug` copy of the build is recognised by its app descriptor and used with a warning; an ELF from some other build stays out, with a warning. |
-| `--no-panic-intercept` | off | With `--elf`, don't stop at the first firmware panic: the firmware's own panic handler runs and reboots or halts per its sdkconfig. For firmware that panics on purpose (task-watchdog reset tests, deliberate `abort()`); backtraces and BLE interception stay. |
-| `--efuse <PATH>` | — | Path to eFuse binary (QEMU-compatible: 336 bytes, 124 on ESP32). State is always saved back on exit (eFuses are one-time-programmable). |
+
+### Run
+
+| Flag | Default | Description |
+|------|---------|-------------|
 | `--timeout <DURATION>` | — | Exit after duration (e.g. `5s`, `500ms`) |
 | `--exit-on <STRING>` | — | Exit with code 0 when UART output contains this string |
-| `--batch-size <N>` | `50000` | Instructions per iteration |
-| `--skip-bootloader` | off | Load app directly from partition table, skipping 2nd-stage bootloader (firmware-entry path; only meaningful with `--skip-rom`). Picks the app the IDF bootloader would: the OTA slot `otadata` selects, else `factory`, else `ota_0`, probing the other slots when the chosen one is empty |
-| `--skip-rom` | off | Reset the CPU at the firmware/bootloader entry instead of the real mask ROM. Default executes the ROM, which is required for KEY_SOURCE_KEY_MGR flash-key recovery and other eFuse-driven cold-boot decisions. |
-| `--save-state` | off | Save flash state to disk on exit (overwrites firmware file, in the format it was read in) |
+| `--fail-text <TEXT>` | — | Exit with code 1 when the console prints this text. Repeatable. `Rebooting...` catches every ESP-IDF panic that restarts the chip. |
+| `--script <FILE>` | — | Carry out the steps of a [run script](HOST-INTERFACES.md#run-scripts) in order: wait for console text, type into the console, let emulated time pass, send control commands. The run ends with a verdict in its [exit code](#exit-codes). |
 | `--inject <DATA>` | — | Payload to inject into UART RX (supports `\n` and `\r` escapes). Repeatable. |
 | `--inject-on <STRING>` | — | Trigger string in UART output that causes injection (paired with `--inject`). Repeatable. |
+| `--save-state` | off | Save flash state to disk on exit (overwrites firmware file, in the format it was read in) |
+| `--batch-size <N>` | `50000` | Instructions per iteration |
+| `--config <PATH>` | `~/.esp-emu/settings.json` | Settings file to read (see below). A path given here must exist. |
+
+### Boot
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--rom <PATH>` | embedded | Path to ROM ELF file (overrides the built-in default for `--chip`) |
+| `--core-rom <NAME=PATH>` | embedded | ROM ELF of a core that boots its own mask ROM, replacing the embedded one. Repeatable. A `NAME` the chip has no core for is an error; no chip has such a core yet. |
+| `--skip-rom` | off | Reset the CPU at the firmware/bootloader entry instead of the real mask ROM. Default executes the ROM, which is required for KEY_SOURCE_KEY_MGR flash-key recovery and other eFuse-driven cold-boot decisions. |
+| `--skip-bootloader` | off | Load app directly from partition table, skipping 2nd-stage bootloader (firmware-entry path; only meaningful with `--skip-rom`). Picks the app the IDF bootloader would: the OTA slot `otadata` selects, else `factory`, else `ota_0`, probing the other slots when the chosen one is empty |
+| `--load <ADDR:FILE>` | — | Put a file in RAM at `ADDR` (hex) before boot. Repeatable. For a payload that the firmware expects in memory, so the boot does not spend time reading it from flash |
+| `--strap-mode <HEX>` | — | GPIO_STRAP value at reset. `0x02` = UART download mode (jumps to ROM entry instead of firmware entry; remapped per chip, so pass `0x02` on every target); `0x04` = USB-Serial-JTAG download; `0x08` = SPI flash boot (default). Mirrors QEMU's `-global driver=esp32cN.gpio,property=strap_mode,value=…`. |
+| `--efuse <PATH>` | — | Path to eFuse binary (QEMU-compatible: 336 bytes, 124 on ESP32). State is always saved back on exit (eFuses are one-time-programmable). |
+| `--psram-size <SIZE>` | `4M` (ESP32), `8M` (C5, S2, S3), `16M` (P4, S31) | External RAM the board is modelled with: `2M`/`4M`/`8M`/`16M`/`32M`/`64M` (which of them depends on the chip's device), or `0` for no device. Only the chips with external RAM take it. Firmware cannot choose — see [PSRAM Size](#psram-size). |
+
+### Console and logs
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--console <MODE>` | `auto` | Console that stdin/stdout (and `--exit-on`/`--inject-on`) follow; under `--uart-tcp` (outside download mode) only a USB-Serial/JTAG or USB CDC-ACM console reaches stdout, UART0 being the socket's. `auto`: UART0 until the firmware selects USB-Serial/JTAG in the ROM console selector (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` builds), then EP1 — IDF's default "UART0 + USB-Serial/JTAG secondary" prints once either way. In `auto` a CDC-ACM console on a USB-OTG port (S2, S3, P4, S31: TinyUSB's, from `esp_tinyusb` or an Arduino sketch, or the ROM's under `CONFIG_ESP_CONSOLE_USB_CDC`) joins the output and takes stdin once it has printed, unless a UART driver (a REPL) is reading UART0. A firmware that logs to UART0 and to such a port at once (IDF's UART console with a board's USB console beside it) prints each line once: the copy that comes second is dropped, and what only one of the two prints is kept. On the ESP32-S3, where that port and USB-Serial/JTAG share one PHY, a USB-Serial/JTAG secondary console shown until then is dropped from that point if the firmware has given the PHY to USB-OTG, so a `CONFIG_ESP_CONSOLE_USB_CDC` build prints once. `uart0`: always UART0; EP1 and CDC output discarded. `usb-jtag`: EP1 from the first byte, UART0 and CDC output discarded — needed for firmware that drives USB-Serial/JTAG outside the IDF console layer (Zephyr, esp-hal, Arduino HWCDC), which never writes the selector. `usb-cdc`: the first CDC-ACM port the host configures, alone, until it goes down; UART0, EP1 and other ports' output discarded, and stdin typed before a port is up is held for it. Refused on chips without USB-OTG and in download mode. |
+| `--uart-tcp <HOST:PORT>` | — | Bridge UART0 to a TCP server (e.g. `127.0.0.1:5555`); esptool connects via `socket://`. Mirrors QEMU's `-serial tcp::PORT,server,nowait`. While active, UART0 RX comes from the socket and UART0 TX goes to it, whichever console the firmware selects (stdin disconnected); a USB-Serial/JTAG console still prints to stdout, so a binary UART0 peer and USB logging work in one session. With `--strap-mode 0x04` the socket is the USB-Serial/JTAG download port instead. |
+| `--uart1-tcp <HOST:PORT>` | — | Bridge UART1 to a TCP server. Side channel for simulating an external serial device (sensor, GPS, modem) with a host-side script — UART0 keeps stdin/stdout and `--exit-on`/`--inject-on`. Without a connected client, UART1 TX is discarded. |
+| `--log-file <FILE>` | — | Append the emulator's log lines to FILE instead of writing them to stderr; the firmware console stays on stdout. For a harness that reads stdout and stderr as one stream, where a log line written while the firmware is partway through a line otherwise lands inside it. The startup banner and fatal errors still go to stderr. |
+| `--log-color <WHEN>` | `auto` | Colour the firmware's `I/W/E (..)` log lines on stdout: `auto` (a terminal, and `NO_COLOR` unset), `always` or `never`. |
+
+### Debugging
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--elf <PATH>...` | — | Application ELF(s) for BLE/Thread interception, panic intercepts and symbolised backtraces (e.g. `build/project.elf`). At app start the emulator reads the ELF SHA-256 the running app's descriptor records and uses the ELF it names, so pass both builds for an OTA test (`--elf old.elf new.elf`) and the new build's ELF takes over at the reboot. A `strip --strip-debug` copy of the build is recognised by its app descriptor and used with a warning; an ELF from some other build stays out, with a warning. |
+| `--no-panic-intercept` | off | With `--elf`, don't stop at the first firmware panic: the firmware's own panic handler runs and reboots or halts per its sdkconfig. For firmware that panics on purpose (task-watchdog reset tests, deliberate `abort()`); backtraces and BLE interception stay. |
+| `--gdb <PORT>` | — | Serve a GDB remote stub on this port (QEMU's `-s` is 1234). `riscv32-esp-elf-gdb` / `xtensa-esp32s3-elf-gdb` connect with `target remote :PORT`. On dual-core chips each core is a thread (`Thread 1` = CPU0, `Thread 2` = CPU1), so `info threads`, `thread N` and breakpoints hit on CPU1 work as under QEMU. A firmware panic or CPU fault stops the target with `SIGSEGV` for inspection instead of exiting. |
+| `--gdb-halt` | off | Hold the CPU at the reset vector until a GDB client connects (QEMU's `-S`). |
+| `--control-tcp <HOST:PORT>` | — | Host control channel: newline-delimited `reset`, `reset --soft`, `en low`, `en high`, `erase-flash`, `erase-region OFF LEN`, `write-region OFF FILE`, `read-region OFF LEN FILE`, `efuse-load FILE`, `sd eject [slot|cs]`, `sd insert FILE[,…]`, `ping`, `help`, and with `--cosim-board` the [`part` commands](PARTS.md#drive-the-parts-while-the-firmware-runs). Acts on the running machine, so one process and one output stream survive a reset — see [Host Control Channel](HOST-INTERFACES.md#host-control-channel). |
+| `--trace <FILE>` | — | Write a per-task Chrome Trace Event trace for Perfetto; requires `--elf`. `--trace-pc-period N` sets the PC sample rate for the hot-symbol table (default 16 ticks, 0 disables). See [Execution Tracing and Profiling](HOST-INTERFACES.md#execution-tracing-and-profiling). |
+| `--heap-trace` | off | Follow every heap block the firmware allocates and frees, to find memory leaks; requires `--elf`. See [Heap Tracing](HOST-INTERFACES.md#heap-tracing). |
+
+### Networking and WiFi
+
+| Flag | Default | Description |
+|------|---------|-------------|
 | `--net <BACKEND>` | `tap0` if present and holding the gateway address on Linux, else `user` | Network backend: `user` (slirp-style, any OS), `user,hostfwd=tcp::H-:G,…`, `user,restrict=yes`, `user,dns=1.1.1.1`, `user,mdns-nat=yes` (Matter / mDNS service NAT), `user,net=10.0.2.0/24` (the subnet: gateway and DNS `.1`, firmware `.2`; default `192.168.4.0/24`, deprecated), `tap,ifname=tap0[,net=CIDR]` (Linux), `vmnet` (macOS) |
 | `--wifi-ssid <SSID>` | `myssid` | WiFi soft AP SSID broadcast to firmware |
 | `--wifi-password <PASS>` | `mypassword` | Passphrase (8-63 chars) for WPA2-PSK and WPA3-SAE. Empty string for open mode |
+| `--wifi-fw-ap-password <PASS>` | `--wifi-password` | Password of the firmware's own soft AP, used when the emulator joins it; `""` for an open AP. See [NETWORKING.md](NETWORKING.md). |
 | `--wifi-auth <MODE>` | `wpa2-wpa3` | Soft AP security: `wpa2-wpa3` (transition), `wpa3-sae` (WPA3 only, PMF required), `wpa2-psk`, `open`, `wpa2-enterprise`, `wpa3-enterprise` |
 | `--wifi-radius <HOST:PORT,SECRET>` | — | RADIUS server the enterprise modes relay EAP to |
 | `--wifi-sae-pwe <PWE>` | `both` | SAE password element the AP accepts: `both`, `h2e`, `hunt-and-peck` |
 | `--csi-replay <FILE>` | — | Recorded Wi-Fi CSI to play into firmware that calls `esp_wifi_set_csi(true)`, one record per received frame; without it such firmware gets a synthetic flat channel. `--csi-replay-loop` restarts the recording when it runs out. See [Wi-Fi CSI](NETWORKING.md#wi-fi-csi). |
+
+### BLE
+
+| Flag | Default | Description |
+|------|---------|-------------|
 | `--ble-hci <BACKEND>` | — | BLE HCI backend: `tcp:host:port` for a [virtual controller](BLE.md#virtual-controllers), `hci0` for a [Linux adapter](BLE.md#physical-adapter-linux). Requires `--elf`. |
+
+### Thread
+
+| Flag | Default | Description |
+|------|---------|-------------|
 | `--thread-sim <SPEC>` | — | IEEE 802.15.4 / Thread bridge, e.g. `bind:9001,peer:127.0.0.1:9002`. Forwards radio frames over localhost UDP to another emulator instance. Requires `--elf`. |
-| `--uart-tcp <HOST:PORT>` | — | Bridge UART0 to a TCP server (e.g. `127.0.0.1:5555`); esptool connects via `socket://`. Mirrors QEMU's `-serial tcp::PORT,server,nowait`. While active, UART0 RX comes from the socket and UART0 TX goes to it, whichever console the firmware selects (stdin disconnected); a USB-Serial/JTAG console still prints to stdout, so a binary UART0 peer and USB logging work in one session. With `--strap-mode 0x04` the socket is the USB-Serial/JTAG download port instead. |
-| `--uart1-tcp <HOST:PORT>` | — | Bridge UART1 to a TCP server. Side channel for simulating an external serial device (sensor, GPS, modem) with a host-side script — UART0 keeps stdin/stdout and `--exit-on`/`--inject-on`. Without a connected client, UART1 TX is discarded. |
-| `--psram-size <SIZE>` | `4M` (ESP32), `8M` (C5, S3), `16M` (P4, S31) | External RAM the board is modelled with: `2M`/`4M`/`8M`/`16M`/`32M`/`64M` (which of them depends on the chip's device), or `0` for no device. Only the chips with external RAM take it. Firmware cannot choose — see [PSRAM Size](#psram-size). |
-| `--strap-mode <HEX>` | — | GPIO_STRAP value at reset. `0x02` = UART download mode (jumps to ROM entry instead of firmware entry; remapped per chip, so pass `0x02` on every target); `0x04` = USB-Serial-JTAG download; `0x08` = SPI flash boot (default). Mirrors QEMU's `-global driver=esp32cN.gpio,property=strap_mode,value=…`. |
-| `--control-tcp <HOST:PORT>` | — | Host control channel: newline-delimited `reset`, `reset --soft`, `en low`, `en high`, `erase-flash`, `erase-region OFF LEN`, `write-region OFF FILE`, `read-region OFF LEN FILE`, `efuse-load FILE`, `sd eject [slot|cs]`, `sd insert FILE[,…]`, `ping`, `help`, and with `--cosim-board` the [`part` commands](PARTS.md#drive-the-parts-while-the-firmware-runs). Acts on the running machine, so one process and one output stream survive a reset — see [Host Control Channel](HOST-INTERFACES.md#host-control-channel). |
-| `--gdb <PORT>` | — | Serve a GDB remote stub on this port (QEMU's `-s` is 1234). `riscv32-esp-elf-gdb` / `xtensa-esp32s3-elf-gdb` connect with `target remote :PORT`. On dual-core chips each core is a thread (`Thread 1` = CPU0, `Thread 2` = CPU1), so `info threads`, `thread N` and breakpoints hit on CPU1 work as under QEMU. A firmware panic or CPU fault stops the target with `SIGSEGV` for inspection instead of exiting. |
-| `--gdb-halt` | off | Hold the CPU at the reset vector until a GDB client connects (QEMU's `-S`). |
-| `--cosim-board <FILE>` | — | Run the `.wasm` parts a JSON board file places, inside the emulator. See [Run parts in the command-line emulator](PARTS.md#run-parts-in-the-command-line-emulator). |
-| `--cosim-tcp <HOST:PORT>` | — | Serve the co-simulation bus on a socket, for device models that are not `.wasm` parts; goes with `--cosim-board`. See [Co-simulation over TCP](HOST-INTERFACES.md#co-simulation-over-tcp). |
-| `--usb-host <WHO>` | `builtin` | Who is the computer on the USB-OTG ports (S3, P4, S31). `builtin`: the emulator's own host enumerates the device and serves a CDC-ACM console; a co-simulation consumer that claims a port takes it over, with a bus reset. `cosim`: a port has no host until a consumer claims it and none again once it leaves, so the device is enumerated once, by the consumer. Needs `--cosim-tcp` or `--cosim-board`. |
-| `--cosim-log <FILE>` | — | With `--cosim-board`: write every message between the chip and the parts to FILE, one JSON line each, as it happens. `--cosim-log-filter KINDS` keeps only the kinds named, comma-separated, such as `GpioLevel`, `GpioDrive`, `BusRequest`, `BusReply`, `PulseDrive`, `GpioEdges` or `ChipReset` (the full list: [PARTS.md](PARTS.md)); `ClockSync`, `I2sOut`, `I2sIn` and `CamFrame` are left out unless named. |
-| `--trace <FILE>` | — | Write a per-task Chrome Trace Event trace for Perfetto; requires `--elf`. `--trace-pc-period N` sets the PC sample rate for the hot-symbol table (default 16 ticks, 0 disables). See [Execution Tracing and Profiling](HOST-INTERFACES.md#execution-tracing-and-profiling). |
-| `--log-file <FILE>` | — | Append the emulator's log lines to FILE instead of writing them to stderr; the firmware console stays on stdout. For a harness that reads stdout and stderr as one stream, where a log line written while the firmware is partway through a line otherwise lands inside it. The startup banner and fatal errors still go to stderr. |
-| `--sd <FILE[,ro][,slot=N\|,cs=PIN][,cd=PIN]>` | — | Put an SD card in the SDMMC host's slot (ESP32, ESP32-P4, ESP32-S3, ESP32-S31), or with `cs=PIN` on an SPI bus of any chip: `FILE` is a raw card image. See [SD Card](#sd-card). |
-| `--nand <FILE,cs=PIN[,chip=NAME]>` | — | Put a serial (SPI) NAND flash on an SPI bus, selected by GPIO `PIN`. See [SPI NAND Flash](#spi-nand-flash) |
-| `--i2c-dev <PORT:ADDR[,OPTS]>` | — | Put an I2C device at 7-bit `ADDR` on HP I2C port `PORT`, beside the built-in EEPROM at 0x50 (one at 0x50 answers in its place: `--i2c-dev 0:0x50,width=2` is the 24C32 IDF's `i2c_eeprom` example expects). It ACKs and reads back what was written, so a board's IO expander, touch controller, PMIC or sensor gets past init. Repeatable. Options: `width=2` (16-bit register addresses), `fill=0xNN` (initial register value, default 0xFF), `reg=REG=VAL` (preload a register, e.g. a chip ID). On a port a virtual part is wired to, parts alone answer. See [I2C Devices](#i2c-devices). The same device is a `devices` entry of type `regfile` in a `--cosim-board` file ([PARTS.md](PARTS.md#run-parts-in-the-command-line-emulator)). |
-| `--rmt-loopback <TX:RX>` | — | Feed an RMT TX channel's symbols into an RX channel, standing in for a wire between two pins (runs the stock `ir_nec_transceiver` example). Several pairs are comma-separated; channel numbers are the chip's own, so RX starts at 2 on C3/C5/C6/H2 and at 4 on P4/S3/S31, and on ESP32 any of the eight channels receives. TX and RX on the same pin need no flag. The same wire is a `wires` entry of type `rmt-loopback` in a `--cosim-board` file. |
-| `--i2s-wav <FILE>` | — | Record what an I2S unit transmits to a WAV file, whether or not a receiver listens: a speaker amplifier on the data pad. The header carries the sample rate, channels and width the firmware programmed. |
-| `--i2s-wav-in <FILE>` | — | Feed a WAV file to an I2S unit's receiver, as a microphone on the data pad would. The file's sample rate, channels and width must be what the firmware programs for the receiver; a mismatch is refused, not resampled. Silence follows the end of the file. |
-| `--i2s-instance <N>` | `0` | The I2S unit `--i2s-wav` and `--i2s-wav-in` attach to. |
-| `--part-wav <NAME=FILE>` | — | With `--cosim-board`: record the sound part `NAME` makes (`part_audio_out`, an amplifier's speaker) to a WAV file, mono 16-bit at the rate the part reports. Repeatable. |
-| `--part-wav-in <NAME=FILE>` | — | With `--cosim-board`: feed part `NAME` the sound it hears (`part_audio_in`, a microphone's room) from a WAV file, mono 16-bit at the rate the part hears at, in emulated time; a file at another rate is refused once that rate is known. Silence follows the end of the file. Repeatable. |
-| `--csi-fps <N>` | `30` | Frames a second the MIPI CSI host's test pattern arrives at (ESP32-P4), 1 to 240. |
-| `--csi-frame <FILE>` | — | Write the last frame the MIPI CSI bridge delivered to memory to FILE as a PPM, at exit (ESP32-P4): what the firmware received, RAW demosaicked and YUV converted. |
-| `--csi-sensor <NAME[@ADDR]>` | — | Answer a MIPI camera sensor's SCCB probe on every I2C port (ESP32-P4): `sc2336`, `ov2710`, `ov5647` or `sc202cs`, optionally at another 7-bit address. A register file with the sensor's chip ID, so `esp_cam_sensor` finds it; the pixels are the CSI test pattern. |
-| `--camera-frames <PATH>` | — | Feed the DVP camera receiver (ESP32-S3, P4, S31) frames from a directory of frame files in name order, one file, or an MJPEG stream; the sequence loops. A frame is queued only while the receiver captures, so while it keeps capturing the nth frame the firmware receives is the nth of the sequence. Frames queued when it stops for a frame period, or loses its clock, are dropped. |
-| `--camera-format <FORMAT>` | `jpeg` | What `--camera-frames` holds as the sensor drives it: `jpeg`, `rgb565` (high byte first), `rgb565x` (low byte first), `uyvy`, `yuyv`, `yvyu`, `vyuy` or `grey`. No receiver register says it. JPEG files are decoded into a raw format when one is named. |
-| `--camera-size <WxH>` | — | Frame size for raw `--camera-frames` files, which carry no header. With JPEG files it is checked against each picture and never used to rescale one. |
-| `--camera-fps <FPS>` | `15` | Frames a second of emulated time for `--camera-frames`. |
-| `--part-video <NAME=SRC>` | — | Show a `--cosim-board` part pictures (`part_video_in`), repeatable: a camera part sends them as its frames. SRC is a JPEG file, a folder of JPEG files or an MJPEG file (each looped), or `-` for an MJPEG stream on stdin, such as a camera on this machine: `ffmpeg -f avfoundation -i 0 -f mjpeg - \| esp-emu … --part-video camera=-` (`-f v4l2 -i /dev/video0` on Linux); the console then takes no input from stdin. Before each picture the part is asked what it wants, and gets it at its rate in emulated time: the JPEG as it is in a JPEG mode, else the picture as RGB888 scaled to its size. What a part refuses is logged once per reason. |
-| `--camera-mjpeg <FILE>` | — | Write the JPEG frames the camera receiver delivers to one MJPEG file, as the firmware received them: a frame its descriptor chain cut short is written short. `--camera-frames` replays the file. |
-| `--camera-png <DIR>` | — | Write every frame the camera receiver delivers to DIR as `frameNNNN.png`, raw and JPEG alike; the part of a short raw frame that never arrived is black. Stops after 500 frames. |
-| `--console <MODE>` | `auto` | Console that stdin/stdout (and `--exit-on`/`--inject-on`) follow; under `--uart-tcp` (outside download mode) only a USB-Serial/JTAG or USB CDC-ACM console reaches stdout, UART0 being the socket's. `auto`: UART0 until the firmware selects USB-Serial/JTAG in the ROM console selector (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` builds), then EP1 — IDF's default "UART0 + USB-Serial/JTAG secondary" prints once either way. In `auto` a CDC-ACM console on a USB-OTG port (S3, P4, S31: TinyUSB's, from `esp_tinyusb` or an Arduino sketch, or the ROM's under `CONFIG_ESP_CONSOLE_USB_CDC`) joins the output and takes stdin once it has printed, unless a UART driver (a REPL) is reading UART0. A firmware that logs to UART0 and to such a port at once (IDF's UART console with a board's USB console beside it) prints each line once: the copy that comes second is dropped, and what only one of the two prints is kept. On the ESP32-S3, where that port and USB-Serial/JTAG share one PHY, a USB-Serial/JTAG secondary console shown until then is dropped from that point if the firmware has given the PHY to USB-OTG, so a `CONFIG_ESP_CONSOLE_USB_CDC` build prints once. `uart0`: always UART0; EP1 and CDC output discarded. `usb-jtag`: EP1 from the first byte, UART0 and CDC output discarded — needed for firmware that drives USB-Serial/JTAG outside the IDF console layer (Zephyr, esp-hal, Arduino HWCDC), which never writes the selector. `usb-cdc`: the first CDC-ACM port the host configures, alone, until it goes down; UART0, EP1 and other ports' output discarded, and stdin typed before a port is up is held for it. Refused on chips without USB-OTG and in download mode. |
-| `--h264-dump <FILE>` | — | Write every frame the H.264 encoder produced (ESP32-P4) to FILE on exit, as one Annex-B stream. |
+
+### ESP-Hosted
+
+| Flag | Default | Description |
+|------|---------|-------------|
 | `--hosted <SPEC>` | — | ESP-Hosted SDIO bridge: `bridge:host:/sock` (ESP32-P4 host, connects) or `bridge:slave:/sock` (ESP32-C5/C6 slave, listens; start it first). See [HOSTED.md](HOSTED.md). |
 | `--hosted-reset-gpio <PIN>` | — | Host side: the P4 GPIO wired to the slave's EN pin. When the firmware pulses it, the slave instance reboots. Must match the firmware's reset-GPIO Kconfig. |
 | `--hosted-reset-active-high` | off | Treat the slave-reset GPIO as active-high (default: active-low). |
-| `--wifi-fw-ap-password <PASS>` | `--wifi-password` | Password of the firmware's own soft AP, used when the emulator joins it; `""` for an open AP. See [NETWORKING.md](NETWORKING.md). |
-| `--log-color <WHEN>` | `auto` | Colour the firmware's `I/W/E (..)` log lines on stdout: `auto` (a terminal, and `NO_COLOR` unset), `always` or `never`. |
-| `--config <PATH>` | `~/.esp-emu/settings.json` | Settings file to read (see below). A path given here must exist. |
+| `--hosted-wake-gpio <PIN>` | — | Slave side: the C5/C6 GPIO the co-processor drives to wake its host. When the firmware asserts it, a host sleeping with its GPIO wake source armed wakes. Must match the firmware's host-wakeup-GPIO Kconfig. |
+| `--hosted-wake-active-low` | off | Treat the host-wakeup GPIO as active-low (default: active-high). |
+
+### Storage
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--sd <FILE[,ro][,slot=N\|,cs=PIN][,cd=PIN]>` | — | Put an SD card in the SDMMC host's slot (ESP32, ESP32-P4, ESP32-S3, ESP32-S31), or with `cs=PIN` on an SPI bus of any chip: `FILE` is a raw card image. See [SD Card](#sd-card). |
+| `--nand <FILE,cs=PIN[,chip=NAME]>` | — | Put a serial (SPI) NAND flash on an SPI bus, selected by GPIO `PIN`. See [SPI NAND Flash](#spi-nand-flash) |
+
+### USB
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--usb-host <WHO>` | `builtin` | Who is the computer on the USB-OTG ports (S2, S3, P4, S31). `builtin`: the emulator's own host enumerates the device and serves a CDC-ACM console; a co-simulation consumer that claims a port takes it over, with a bus reset. `cosim`: a port has no host until a consumer claims it and none again once it leaves, so the device is enumerated once, by the consumer. Needs `--cosim-tcp` or `--cosim-board`. |
+| `--usb-device <KIND[,OPTS]>` | — | Plug a USB device into a USB-OTG port, for firmware that runs the port as a USB host (ESP-IDF's USB Host Library; ESP32-S2, ESP32-S3, ESP32-P4, ESP32-S31). `cdc-acm`: a CDC-ACM serial port that sends back what the firmware writes. `cdc-acm:tcp:HOST:PORT`: the same port with a TCP server at its far end, like `--uart-tcp`: what a client sends is what the firmware reads from the port, and the client is sent what the firmware writes (bytes written while no client is connected are dropped), so a program that plays a serial device plugs into the USB port. `msc:FILE[,ro]`: a mass-storage disk over the image `FILE` (512-byte blocks, such as a FAT image from `mkfs.vfat`), which the firmware's writes change unless `ro` write-protects it. Both are full-speed devices. `port=N` names the port (P4: 0 high speed, 1 full speed). `vid=ID` and `pid=ID` replace the vendor and product ID (`0x303A:0x4001` the serial port, `0x303A:0x4002` the disk), for firmware that opens its device by them. Repeatable. A co-simulation consumer that claims the port as its device (`tools/cosim-tcp.py PORT usb-device`) takes the place of this one while it is connected. |
+
+### I2C and RMT
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--i2c-dev <PORT:ADDR[,OPTS]>` | — | Put an I2C device at 7-bit `ADDR` on HP I2C port `PORT`, beside the built-in EEPROM at 0x50 (one at 0x50 answers in its place: `--i2c-dev 0:0x50,width=2` is the 24C32 IDF's `i2c_eeprom` example expects). It ACKs and reads back what was written, so a board's IO expander, touch controller, PMIC or sensor gets past init. Repeatable. Options: `width=2` (16-bit register addresses), `fill=0xNN` (initial register value, default 0xFF), `reg=REG=VAL` (preload a register, e.g. a chip ID). On a port a virtual part is wired to, parts alone answer. See [I2C Devices](#i2c-devices). The same device is a `devices` entry of type `regfile` in a `--cosim-board` file ([PARTS.md](PARTS.md#run-parts-in-the-command-line-emulator)). |
+| `--rmt-loopback <TX:RX>` | — | Feed an RMT TX channel's symbols into an RX channel, standing in for a wire between two pins (runs the stock `ir_nec_transceiver` example). Several pairs are comma-separated; channel numbers are the chip's own, so RX starts at 2 on C3/C5/C6/H2 and at 4 on P4/S3/S31, and on ESP32 any of the eight channels receives. TX and RX on the same pin need no flag. The same wire is a `wires` entry of type `rmt-loopback` in a `--cosim-board` file. |
+
+### Audio
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--i2s-wav <FILE>` | — | Record what an I2S unit transmits to a WAV file, whether or not a receiver listens: a speaker amplifier on the data pad. The header carries the sample rate, channels and width the firmware programmed. |
+| `--i2s-wav-in <FILE>` | — | Feed a WAV file to an I2S unit's receiver, as a microphone on the data pad would. The file's sample rate, channels and width must be what the firmware programs for the receiver; a mismatch is refused, not resampled. Silence follows the end of the file. |
+| `--i2s-instance <N>` | `0` | The I2S unit `--i2s-wav` and `--i2s-wav-in` attach to. |
+
+### Camera and video
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--camera-frames <PATH>` | — | Feed the DVP camera receiver (ESP32-S2, S3, P4, S31) frames from a directory of frame files in name order, one file, or an MJPEG stream; the sequence loops. A frame is queued only while the receiver captures, so while it keeps capturing the nth frame the firmware receives is the nth of the sequence. Frames queued when it stops for a frame period, or loses its clock, are dropped. |
+| `--camera-format <FORMAT>` | `jpeg` | What `--camera-frames` holds as the sensor drives it: `jpeg`, `rgb565` (high byte first), `rgb565x` (low byte first), `uyvy`, `yuyv`, `yvyu`, `vyuy` or `grey`. No receiver register says it. JPEG files are decoded into a raw format when one is named. |
+| `--camera-size <WxH>` | — | Frame size for raw `--camera-frames` files, which carry no header. With JPEG files it is checked against each picture and never used to rescale one. |
+| `--camera-fps <FPS>` | `15` | Frames a second of emulated time for `--camera-frames`. |
+| `--camera-mjpeg <FILE>` | — | Write the JPEG frames the camera receiver delivers to one MJPEG file, as the firmware received them: a frame its descriptor chain cut short is written short. `--camera-frames` replays the file. |
+| `--camera-png <DIR>` | — | Write every frame the camera receiver delivers to DIR as `frameNNNN.png`, raw and JPEG alike; the part of a short raw frame that never arrived is black. Stops after 500 frames. |
+| `--csi-sensor <NAME[@ADDR]>` | — | Answer a MIPI camera sensor's SCCB probe on every I2C port (ESP32-P4): `sc2336`, `ov2710`, `ov5647` or `sc202cs`, optionally at another 7-bit address. A register file with the sensor's chip ID, so `esp_cam_sensor` finds it; the pixels are the CSI test pattern. |
+| `--csi-fps <N>` | `30` | Frames a second the MIPI CSI host's test pattern arrives at (ESP32-P4), 1 to 240. |
+| `--csi-frame <FILE>` | — | Write the last frame the MIPI CSI bridge delivered to memory to FILE as a PPM, at exit (ESP32-P4): what the firmware received, RAW demosaicked and YUV converted. |
+| `--h264-dump <FILE>` | — | Write every frame the H.264 encoder produced (ESP32-P4) to FILE on exit, as one Annex-B stream. |
+
+### Co-simulation
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--cosim-board <FILE>` | — | Run the `.wasm` parts a JSON board file places, inside the emulator. See [Run parts in the command-line emulator](PARTS.md#run-parts-in-the-command-line-emulator). |
+| `--cosim-tcp <HOST:PORT>` | — | Serve the co-simulation bus on a socket, for device models that are not `.wasm` parts; goes with `--cosim-board`. See [Co-simulation over TCP](HOST-INTERFACES.md#co-simulation-over-tcp). |
+| `--cosim-log <FILE>` | — | With `--cosim-board`: write every message between the chip and the parts to FILE, one JSON line each, as it happens. `--cosim-log-filter KINDS` keeps only the kinds named, comma-separated, such as `GpioLevel`, `GpioDrive`, `BusRequest`, `BusReply`, `PulseDrive`, `GpioEdges` or `ChipReset` (the full list: [PARTS.md](PARTS.md)); `ClockSync`, `I2sOut`, `I2sIn` and `CamFrame` are left out unless named. |
+| `--part-video <NAME=SRC>` | — | Show a `--cosim-board` part pictures (`part_video_in`), repeatable: a camera part sends them as its frames. SRC is a JPEG file, a folder of JPEG files or an MJPEG file (each looped), or `-` for an MJPEG stream on stdin, such as a camera on this machine: `ffmpeg -f avfoundation -i 0 -f mjpeg - \| esp-emu … --part-video camera=-` (`-f v4l2 -i /dev/video0` on Linux); the console then takes no input from stdin. Before each picture the part is asked what it wants, and gets it at its rate in emulated time: the JPEG as it is in a JPEG mode, else the picture as RGB888 scaled to its size. What a part refuses is logged once per reason. |
+| `--part-wav <NAME=FILE>` | — | With `--cosim-board`: record the sound part `NAME` makes (`part_audio_out`, an amplifier's speaker) to a WAV file, mono 16-bit at the rate the part reports. Repeatable. |
+| `--part-wav-in <NAME=FILE>` | — | With `--cosim-board`: feed part `NAME` the sound it hears (`part_audio_in`, a microphone's room) from a WAV file, mono 16-bit at the rate the part hears at, in emulated time; a file at another rate is refused once that rate is known. Silence follows the end of the file. Repeatable. |
 
 The co-simulation flags (`--cosim-board`, `--cosim-tcp`, `--usb-host`, `--cosim-log`, `--cosim-log-filter`, `--part-video`, `--part-wav`, `--part-wav-in`) are in the release binaries. If you build the emulator from its source, add `--features cosim-parts` (`cosim` for `--cosim-tcp` alone).
+
+## Exit Codes
+
+| Code | When |
+|------|------|
+| 0 | `--exit-on` text was printed; a `--script` reached its last step; `--timeout` ran out with no script; Ctrl-C |
+| 1 | The firmware crashed (a panic the emulator caught, a CPU fault); a `--fail-text` text was printed; a `--script` step failed; the emulator could not start the run |
+| 2 | A command-line argument or the `--script` file is wrong |
+| 3 | The run ended before a `--script` reached its last step, with nothing having failed: `--timeout` ran out, or the run was interrupted |
+
+`--exit-on` with `--timeout` exits 0 whether or not the text appeared. For a
+run that must say pass or fail, use a one-step script:
+`steps: [{ wait-serial: 'app: ready' }]`.
 
 ## Subcommands
 
@@ -132,7 +226,7 @@ Two limits are the silicon's, and the emulator reproduces both:
 ## PSRAM Size
 
 The emulated PSRAM die reports **16 MB** by default on ESP32-P4 and ESP32-S31,
-8 MB on ESP32-C5 and ESP32-S3, and 4 MB on ESP32. `--psram-size` changes it:
+8 MB on ESP32-C5, ESP32-S2 and ESP32-S3, and 4 MB on ESP32. `--psram-size` changes it:
 
 ```sh
 esp-emu --chip esp32p4 --firmware app.bin --psram-size 32M
@@ -234,12 +328,17 @@ esp-emu --chip esp32s31 --firmware build/merged_flash.bin --nand nand.img,cs=23
 - What the firmware writes goes to the file, so the content is there in the
   next run. The file is as long as the highest page written needs: a page
   written near the end of the device makes it about 140 MB.
-- The emulator refuses a file that is not an image of the chosen device, so
-  it does not write over another file by mistake.
-- The image holds each page followed by its spare bytes, from page 0. For the
-  default device that is 2048 + 128 bytes a page.
-- `chip=NAME` picks the device: `gd5f1gm7` (GigaDevice, 1 Gbit, the default)
-  or `w25n01gv` (Winbond, 1 Gbit).
+- `chip=NAME` selects `gd5f1gm7` (default), `zb35q01c`, `w25n01gv` or
+  `w35n04jw`. The image holds each page followed by its spare bytes, from
+  page 0. The emulator checks record alignment and capacity. A valid length
+  alone cannot identify the device, so keep a separate file for each model.
+
+For an ESP-Mosaico fitted with Zbit ZB35Q01CYIG, use
+`--nand mosaico-zbit.img,cs=23,chip=zb35q01c`. Start with a blank file or a
+Zbit image (2048 + 64 bytes per page). The default GD5F1GM7 image uses
+2048 + 128 bytes per page. The Zbit device starts with all blocks locked.
+The BSP clears the lock during initialization. Full protection blocks
+program and erase operations, while partial protection settings only read back.
 
 In a `--cosim-board` file the same device is a `devices` entry:
 `{ "type": "nand", "image": "nand.img", "cs": 23 }`, with an optional
@@ -345,6 +444,12 @@ esp-emu --chip esp32p4 --firmware build/merged_flash.bin \
 `--rom` is what lifts the refusal; `--efuse` satisfies the bootloader's own
 revision check (without it the emulator warns and the app is rejected). A
 rev-3 image on the rev0 ROM is refused the same way.
+
+The rev0 ROM also selects the older core: `mintstatus` at CSR 0x346 and the
+PIE instructions in the `xespv2p1` encoding such an image is compiled for.
+PIE's results were compared with rev 3 silicon only. The peripherals stay
+those of v3.x: the hardware ECDSA cases of `test_apps/smoke` fail in a build
+for the older silicon.
 ## Flash Encryption Without the First Boot
 
 A flash-encryption build normally spends its first boot generating a key,

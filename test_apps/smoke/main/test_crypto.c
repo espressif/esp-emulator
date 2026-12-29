@@ -302,8 +302,9 @@ static const uint8_t k_ecdsa256_key_blk[32] = {
     0x2e, 0x36, 0x15, 0x3e, 0x32, 0x63, 0x25, 0x11,
 };
 
-/* Curve-specific purposes exist on some targets and alias ECDSA_KEY on others. */
-#if SOC_ECDSA_SUPPORT_CURVE_SPECIFIC_KEY_PURPOSES
+/* Curve-specific purposes exist on some targets and alias ECDSA_KEY on
+ * others; ESP32-P4 before v3.0 has the one purpose only. */
+#if SOC_ECDSA_SUPPORT_CURVE_SPECIFIC_KEY_PURPOSES && !CONFIG_ESP32P4_SELECTS_REV_LESS_V3
 #define ECDSA_TEST_PURPOSE  ESP_EFUSE_KEY_PURPOSE_ECDSA_KEY_P256
 #else
 #define ECDSA_TEST_PURPOSE  ESP_EFUSE_KEY_PURPOSE_ECDSA_KEY

@@ -181,6 +181,13 @@ slave's EN pin: when the firmware pulses it, the slave instance reboots. It
 must match the firmware's reset-GPIO Kconfig. `--hosted-reset-active-high`
 makes the pin active-high (default: active-low).
 
+On the slave side, `--hosted-wake-gpio PIN` names the co-processor GPIO wired
+to the host's wake input (ESP-Hosted host power-save). When the firmware
+asserts it, the host wakes if it sleeps with its GPIO wake source armed: a
+light sleep resumes, and a deep sleep restarts with the deep-sleep reset
+reason. It must match the firmware's host-wakeup-GPIO Kconfig.
+`--hosted-wake-active-low` makes the pin active-low (default: active-high).
+
 The transport is a length-prefixed Unix `SOCK_STREAM` so it never drops
 bytes — even at high RPC throughput the queue grows on either side
 without packet loss.

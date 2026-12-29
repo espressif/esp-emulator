@@ -5,7 +5,7 @@
  */
 
 /*
- * ESP32-S3 TIE (`ee.*`): a few cases per instruction, each checked against
+ * ESP32-S3 TIE (`ee.*`) and MAC16: a few cases per instruction, each checked against
  * what silicon produced. With sdkconfig.ee_full, the full case set instead,
  * printed for the board-vs-emulator differential test.
  */
@@ -100,6 +100,7 @@ void ee_print_all(void)
         put_hex("f", st.f, sizeof(st.f));
         put_hex("a", &st.a[2], 14 * 4);
         put_mem_diff(&st, c->mem_seed);
+        put_hex("mac", st.mac, sizeof(st.mac));
         if (c->gate) {
             put(" g=%lx", (unsigned long)st.a[0]);
         }
@@ -122,7 +123,7 @@ void ee_print_all(void)
  * records the expected hashes (gen_s3.py --expect). */
 
 static const char *const k_ee_part[EE_N_HASH] = {
-    "trap", "q", "qacc", "accx", "ctrl", "ua", "f", "a", "mem", "gate",
+    "trap", "q", "qacc", "accx", "ctrl", "ua", "f", "a", "mem", "mac", "gate",
 };
 
 bool test_ee(void)

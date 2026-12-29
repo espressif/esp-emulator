@@ -149,6 +149,14 @@ def csi_claim():
     return ld(21, b"")                                               # Claim.csi
 
 
+def usb_device_claim(port=0, speed="full"):
+    """The USB device plugged into a USB-OTG port the firmware runs as a
+    host: usb_port says how the port stands, each usb_token is answered with
+    a usb_reply. `speed` is "full" or "high"."""
+    speed = {"full": 1, "high": 2}[speed]
+    return ld(29, field(1, varint(port)) + field(2, varint(speed)))  # Claim.usb_device
+
+
 def time_claim():
     """Holds the clock: the chip runs only as far as time_grant lets it."""
     return ld(23, b"")                                               # Claim.time
@@ -419,6 +427,42 @@ def usb_result(payload):
     return r.get(1, 0), USB_STATUS.get(r.get(2, 0), "unspecified"), r.get(3, b""), r.get(4, 0)
 
 
+USB_HANDSHAKES = {"ack": 1, "nak": 2, "stall": 3, "none": 4}
+
+
+def usb_reply(at_ns, ident, handshake="ack", data=b"", taken=0):
+    """The device's answer to the UsbToken `ident`: a word of USB_HANDSHAKES,
+    with ACK an IN token's `data`, or how much of an OUT token's data was
+    `taken` (0: all of it). Needs usb_device_claim."""
+    r = field(1, varint(ident)) + field(2, varint(USB_HANDSHAKES[handshake]))
+    if data:
+        r += ld(3, data)
+    if taken:
+        r += field(4, varint(taken))
+    return field(1, varint(at_ns)) + ld(56, r)                       # sim_time_ns, usb_reply
+
+
+def usb_port(payload):
+    """`(powered, resets, speed)` of a frame's UsbPort, else None: VBUS, the
+    bus resets so far, and "full" or "high" once one has ended."""
+    msg = message(payload)
+    if 54 not in msg:                                                # EmulatorMessage.usb_port
+        return None
+    p = decode(msg[54])
+    return bool(p.get(1, 0)), p.get(2, 0), USB_SPEEDS.get(p.get(3, 0))
+
+
+def usb_token(payload):
+    """`(ident, address, endpoint, setup, data, length, max_packet)` of a
+    frame's UsbToken, else None: `setup` 8 bytes for a SETUP, `data` an OUT
+    token's bytes, `length` the most an IN token (endpoint bit 7) takes."""
+    msg = message(payload)
+    if 55 not in msg:                                                # EmulatorMessage.usb_token
+        return None
+    t = decode(msg[55])
+    return t.get(1, 0), t.get(2, 0), t.get(3, 0), t.get(4, b""), t.get(5, b""), t.get(6, 0), t.get(7, 0)
+
+
 def time_grant(advance_ns):
     """Let the chip run `advance_ns` more of emulated time. Grants add up.
     Needs time_claim."""
@@ -595,6 +639,8 @@ EVENTS = [
     ("spi_result", spi_master_result, True),
     ("usb_link", usb_link, True),
     ("usb_result", usb_result, True),
+    ("usb_port", usb_port, True),
+    ("usb_token", usb_token, True),
     ("time_waiting", time_waiting, False),
     ("clock_sync", clock_sync, False),
     ("i2s_format", i2s_format, True),

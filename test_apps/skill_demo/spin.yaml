@@ -1,0 +1,6 @@
+# profile-firmware: two seconds of work in one function, then stop.
+name: spin
+steps:
+  - wait-serial: 'demo: ready'
+  - write-serial: 'spin 2000\n'
+  - wait-serial: { text: 'spin: done', timeout: 10s }

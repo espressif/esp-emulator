@@ -78,4 +78,4 @@ on `OUT`, each stamped with the emulated time it lands.
 
 Put both next to `board.json`, the firmware as `ir_nec_rx-esp32c3.bin`, and
 run as above. The firmware builds for every chip (ESP32-C3, C5, C6, H2, P4,
-S3 and S31) on the same pin; pass that chip to `--chip`.
+S2, S3 and S31) on the same pin; pass that chip to `--chip`.

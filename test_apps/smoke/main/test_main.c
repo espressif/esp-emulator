@@ -130,8 +130,12 @@ void app_main(void)
     RUN_TEST("crypto_sha256_dma",      test_crypto_sha256_dma);
     RUN_TEST("crypto_aes128",          test_crypto_aes128);
     RUN_TEST("crypto_hmac_sha256",     test_crypto_hmac_sha256);
+    /* The emulator models the ECC and ECDSA accelerators of ESP32-P4 v3.x:
+     * the ECDSA cases fail in a build for the silicon before it. */
+#if !CONFIG_ESP32P4_SELECTS_REV_LESS_V3
     RUN_TEST("crypto_ecdsa_p256",      test_crypto_ecdsa_p256);
-#if SOC_ECDSA_SUPPORTED
+#endif
+#if SOC_ECDSA_SUPPORTED && !CONFIG_ESP32P4_SELECTS_REV_LESS_V3
     /* export_pubkey runs FIRST of the hardware-ECDSA cases on purpose: it must
      * be the boot's first ECDSA op for the cold-CONF.SOFTWARE_SET_Z path to be
      * exercised. Any preceding sign or verify sets that bit (they pass
@@ -145,6 +149,10 @@ void app_main(void)
 #if EMU_TEST_PIE && !CONFIG_EMU_TEST_PIE_FULL
     RUN_TEST("pie",                    test_pie);
     RUN_TEST("pie_hwloop",             test_pie_hwloop);
+    RUN_TEST("pie_trunc",              test_pie_trunc);
+#endif
+#if SOC_CPU_HAS_PIE && !CONFIG_EMU_TEST_PIE_FULL
+    RUN_TEST("pie_asm",                test_pie_asm);
 #endif
 #if EMU_TEST_EE && !CONFIG_EMU_TEST_EE_FULL
     RUN_TEST("ee",                     test_ee);

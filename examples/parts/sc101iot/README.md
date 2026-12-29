@@ -89,20 +89,19 @@ left slot of an ESP-Mosaico V1.2 (ESP32-S31):
 
 The firmware looks for the sensor only after it has found a camera module
 in the slot. A [`mosaico_interact`](../mosaico_interact/README.md) part on
-the same two I2C pins stands in for the module's identity EEPROM:
+the same two I2C pins stands in for the module's identity EEPROM, with
+`"params": { "type": "7" }` so the EEPROM names a camera module before the
+firmware probes the slot:
 
 ```json
-"interact": { "module": "mosaico_interact.wasm", "pins": { "SCL": 1, "SDA": 0 } }
+"interact": { "module": "mosaico_interact.wasm", "pins": { "SCL": 1, "SDA": 0 },
+              "params": { "type": "7" } }
 ```
 
 Give it only those two pins, since the camera's data bus uses the pads of
-the interaction module's keys and sensors. Then, on the control channel,
-make it a camera module and restart the chip:
-
-```sh
-printf 'part interact input set:type=7\n' | nc -N 127.0.0.1 5556
-printf 'reset\n' | nc -N 127.0.0.1 5556
-```
+the interaction module's keys and sensors. To switch the module type on a
+running board instead, send `part interact input set:type=7` and `reset` on
+the control channel.
 
 Without `PCLK`,
 `VSYNC` and all eight data pins the part is not on a camera bus; without

@@ -7,6 +7,7 @@
 
     esp-emu --chip esp32c6 --firmware app.bin --elf app.elf --trace run.json
     python3 tools/trace-view.py run.json [PORT]
+    python3 tools/trace-view.py run.json --print    # the tables as text, then exit
 
 The timeline itself is Perfetto's job — drag `run.json` into
 https://ui.perfetto.dev (it is Chrome Trace Event format). This page covers
@@ -23,8 +24,10 @@ import socketserver
 import sys
 from collections import defaultdict
 
-TRACE = sys.argv[1] if len(sys.argv) > 1 else "trace.json"
-PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8081
+ARGS = [a for a in sys.argv[1:] if a != "--print"]
+PRINT = "--print" in sys.argv[1:]
+TRACE = ARGS[0] if ARGS else "trace.json"
+PORT = int(ARGS[1]) if len(ARGS) > 1 else 8081
 
 
 def load(path):
@@ -184,7 +187,22 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
+def print_tables(summary, out=sys.stdout):
+    """The task and hot-function tables as text, for a terminal or a script."""
+    print(f"{summary['chip']}: {summary['span_us'] / 1000:.2f} ms, {summary['switches']} slices", file=out)
+    print(f"\n{'TASK':<24}{'CPU%':>8}{'TIME(ms)':>12}{'SLICES':>9}", file=out)
+    for t in summary["tasks"]:
+        print(f"{t['task']:<24}{t['pct']:>7.2f}%{t['us'] / 1000:>12.2f}{t['slices']:>9}", file=out)
+    if summary["hot"]:
+        print(f"\n{'FUNCTION':<48}{'SAMPLES%':>9}{'SAMPLES':>9}", file=out)
+        for h in summary["hot"]:
+            print(f"{h['fn']:<48}{h['pct']:>8.2f}%{h['n']:>9}", file=out)
+
+
 if __name__ == "__main__":
+    if PRINT:
+        print_tables(summarise(load(TRACE)))
+        sys.exit(0)
     summarise(load(TRACE))  # fail loudly now, not on the first request
     print(f"Serving {TRACE} on http://localhost:{PORT}")
     Server(("127.0.0.1", PORT), Handler).serve_forever()

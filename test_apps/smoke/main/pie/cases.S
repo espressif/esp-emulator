@@ -616,3 +616,257 @@
     PIE_CASE 612, 0x0000139b    # 3004: esp.zero.q q7
     PIE_CASE 613, 0x0000021b    # 3010: esp.zero.qacc
     PIE_CASE 614, 0x0000001b    # 3016: esp.zero.xacc
+    PIE_CASE 615, 0xef859f1f    # 3022: esp.cmul.s16 q6, q7, q3, 3, trunc
+    PIE_CASE 616, 0xdf86009f    # 3023: esp.cmul.s16 q1, q6, q7, 0, rdn
+    PIE_CASE 617, 0xa785031f    # 3030: esp.cmul.s16 q6, q5, q1, 2, trunc, rdn
+    PIE_CASE 618, 0xcdbe687b    # 3037: esp.cmul.s16.ld.incp q2, x28, q0, q6, q3, 3, trunc
+    PIE_CASE 619, 0xb1f416fb    # 3038: esp.cmul.s16.ld.incp q5, x24, q5, q5, q4, 3, rdn
+    PIE_CASE 620, 0x51b089fb    # 3045: esp.cmul.s16.ld.incp q2, x9, q3, q2, q4, 3, trunc, rdn
+    PIE_CASE 621, 0x3f8ce87b    # 3052: esp.cmul.s16.st.incp q2, x25, q0, q1, q7, 0, trunc
+    PIE_CASE 622, 0xd7e61efb    # 3053: esp.cmul.s16.st.incp q7, x28, q5, q6, q5, 2, rdn
+    PIE_CASE 623, 0x47b38c7b    # 3060: esp.cmul.s16.st.incp q3, x15, q0, q2, q1, 3, trunc, rdn
+    PIE_CASE 624, 0x7b041f1f    # 3067: esp.cmul.s8 q6, q3, q6, 0, trunc
+    PIE_CASE 625, 0xa306019f    # 3068: esp.cmul.s8 q3, q5, q0, 0, rdn
+    PIE_CASE 626, 0x5f04031f    # 3075: esp.cmul.s8 q6, q2, q7, 0, trunc, rdn
+    PIE_CASE 627, 0xf088edfb    # 3082: esp.cmul.s8.ld.incp q3, x9, q3, q7, q4, 0, trunc
+    PIE_CASE 628, 0x84f79bfb    # 3083: esp.cmul.s8.ld.incp q6, x31, q7, q4, q1, 3, rdn
+    PIE_CASE 629, 0x80b48efb    # 3090: esp.cmul.s8.ld.incp q3, x25, q5, q4, q0, 3, trunc, rdn
+    PIE_CASE 630, 0xfe9eeb7b    # 3097: esp.cmul.s8.st.incp q2, x29, q6, q7, q7, 1, trunc
+    PIE_CASE 631, 0x3af08e7b    # 3098: esp.cmul.s8.st.incp q3, x9, q4, q1, q6, 3, rdn
+    PIE_CASE 632, 0xfaa3137b    # 3105: esp.cmul.s8.st.incp q4, x14, q6, q7, q6, 2, trunc, rdn
+    PIE_CASE 633, 0x93801e1f    # 3112: esp.cmul.u16 q4, q4, q4, 0, trunc
+    PIE_CASE 634, 0xbb83801f    # 3113: esp.cmul.u16 q0, q5, q6, 3, rdn
+    PIE_CASE 635, 0xe781829f    # 3120: esp.cmul.u16 q5, q7, q1, 3, trunc, rdn
+    PIE_CASE 636, 0x990b6a7b    # 3127: esp.cmul.u16.ld.incp q2, x14, q4, q4, q6, 0, trunc
+    PIE_CASE 637, 0xf94288fb    # 3128: esp.cmul.u16.ld.incp q2, x13, q1, q7, q6, 0, rdn
+    PIE_CASE 638, 0x7d36847b    # 3135: esp.cmul.u16.ld.incp q1, x29, q0, q3, q7, 3, trunc, rdn
+    PIE_CASE 639, 0x9b1f73fb    # 3142: esp.cmul.u16.st.incp q4, x30, q7, q4, q6, 1, trunc
+    PIE_CASE 640, 0x0371177b    # 3143: esp.cmul.u16.st.incp q5, x10, q6, q0, q0, 3, rdn
+    PIE_CASE 641, 0x7723187b    # 3150: esp.cmul.u16.st.incp q6, x14, q0, q3, q5, 2, trunc, rdn
+    PIE_CASE 642, 0x5b011f1f    # 3157: esp.cmul.u8 q6, q2, q6, 2, trunc
+    PIE_CASE 643, 0x2702829f    # 3158: esp.cmul.u8 q5, q1, q1, 1, rdn
+    PIE_CASE 644, 0xf701819f    # 3165: esp.cmul.u8 q3, q7, q5, 3, trunc, rdn
+    PIE_CASE 645, 0xf42a75fb    # 3172: esp.cmul.u8.ld.incp q5, x12, q3, q7, q5, 2, trunc
+    PIE_CASE 646, 0x785685fb    # 3173: esp.cmul.u8.ld.incp q1, x29, q3, q3, q6, 1, rdn
+    PIE_CASE 647, 0x0025827b    # 3180: esp.cmul.u8.ld.incp q0, x27, q4, q0, q0, 2, trunc, rdn
+    PIE_CASE 648, 0xe60c7ffb    # 3187: esp.cmul.u8.st.incp q7, x24, q7, q7, q1, 0, trunc
+    PIE_CASE 649, 0xba741ffb    # 3188: esp.cmul.u8.st.incp q7, x24, q7, q5, q6, 3, rdn
+    PIE_CASE 650, 0xd2350a7b    # 3195: esp.cmul.u8.st.incp q2, x26, q4, q6, q4, 3, trunc, rdn
+    PIE_CASE 651, 0x797e03db    # 3202: esp.fft.ams.s16.ld.incp q0, x28, q7, q7, q3, q5, q6, 0, trunc
+    PIE_CASE 652, 0x25d207bb    # 3206: esp.fft.ams.s16.ld.incp.uaup q1, x12, q7, q5, q1, q1, q1, 1, trunc
+    PIE_CASE 653, 0xbbdf253b    # 3210: esp.fft.ams.s16.ld.r32.decp q1, x30, q2, q5, q5, q7, q6, 1, trunc
+    PIE_CASE 654, 0x8856813f    # 3214: esp.fft.ams.s16.st.incp q0, q2, x13, x29, q4, q0, q2, 0, trunc
+    PIE_CASE 655, 0xf8d4e8db    # 3218: esp.fft.cmul.s16.ld.xp q2, x25, x29, q1, q6, q7, 1, trunc
+    PIE_CASE 656, 0x152783ff    # 3222: esp.fft.cmul.s16.st.xp q5, q0, q0, x31, x10, 7, 0, 2, trunc
+    PIE_CASE 657, 0x8a64029f    # 3226: esp.fft.r2bf.s16 q5, q6, q4, q2, 1, trunc
+    PIE_CASE 658, 0x7fd4819f    # 3230: esp.fft.r2bf.s16.st.incp q3, q3, q7, x25, 0, trunc
+    PIE_CASE 659, 0x9b743a1b    # 3234: esp.srcmb.s16.q.qacc q6, q3, trunc
+    PIE_CASE 660, 0x9c04321b    # 3235: esp.srcmb.s16.q.qacc q4, q0, rdn
+    PIE_CASE 661, 0x990c2e1b    # 3242: esp.srcmb.s16.q.qacc q3, q5, trunc, rdn
+    PIE_CASE 662, 0xdfa3009f    # 3249: esp.srcmb.s16.qacc q0, x14, trunc
+    PIE_CASE 663, 0xe3a40c9f    # 3250: esp.srcmb.s16.qacc q3, x24, rdn
+    PIE_CASE 664, 0xc3a71c9f    # 3257: esp.srcmb.s16.qacc q7, x30, trunc, rdn
+    PIE_CASE 665, 0x88742e1b    # 3264: esp.srcmb.s8.q.qacc q3, q0, trunc
+    PIE_CASE 666, 0x8d04221b    # 3265: esp.srcmb.s8.q.qacc q0, q1, rdn
+    PIE_CASE 667, 0x890c221b    # 3272: esp.srcmb.s8.q.qacc q0, q5, trunc, rdn
+    PIE_CASE 668, 0x5fa1049f    # 3279: esp.srcmb.s8.qacc q1, x10, trunc
+    PIE_CASE 669, 0x63a3049f    # 3280: esp.srcmb.s8.qacc q1, x14, rdn
+    PIE_CASE 670, 0x43a4849f    # 3287: esp.srcmb.s8.qacc q1, x25, trunc, rdn
+    PIE_CASE 671, 0x917c361b    # 3294: esp.srcmb.u16.q.qacc q5, q5, trunc
+    PIE_CASE 672, 0x9404361b    # 3295: esp.srcmb.u16.q.qacc q5, q0, rdn
+    PIE_CASE 673, 0x9004261b    # 3302: esp.srcmb.u16.q.qacc q1, q0, trunc, rdn
+    PIE_CASE 674, 0x9fa4049f    # 3309: esp.srcmb.u16.qacc q1, x24, trunc
+    PIE_CASE 675, 0xa3a3049f    # 3310: esp.srcmb.u16.qacc q1, x14, rdn
+    PIE_CASE 676, 0x83a6949f    # 3317: esp.srcmb.u16.qacc q5, x29, trunc, rdn
+    PIE_CASE 677, 0x837c2e1b    # 3324: esp.srcmb.u8.q.qacc q3, q7, trunc
+    PIE_CASE 678, 0x870c361b    # 3325: esp.srcmb.u8.q.qacc q5, q7, rdn
+    PIE_CASE 679, 0x8004361b    # 3332: esp.srcmb.u8.q.qacc q5, q0, trunc, rdn
+    PIE_CASE 680, 0x1fa6109f    # 3339: esp.srcmb.u8.qacc q4, x28, trunc
+    PIE_CASE 681, 0x23a4909f    # 3340: esp.srcmb.u8.qacc q4, x25, rdn
+    PIE_CASE 682, 0x03a7109f    # 3347: esp.srcmb.u8.qacc q4, x30, trunc, rdn
+    PIE_CASE 683, 0x94f4a39b    # 3354: esp.srs.s.xacc x15, x25, trunc
+    PIE_CASE 684, 0x9890a71b    # 3355: esp.srs.s.xacc x30, x9, rdn
+    PIE_CASE 685, 0x9092251b    # 3362: esp.srs.s.xacc x26, x12, trunc, rdn
+    PIE_CASE 686, 0x84f5a51b    # 3369: esp.srs.u.xacc x26, x27, trunc
+    PIE_CASE 687, 0x8897251b    # 3370: esp.srs.u.xacc x26, x30, rdn
+    PIE_CASE 688, 0x8097201b    # 3377: esp.srs.u.xacc x8, x30, trunc, rdn
+    PIE_CASE 689, 0xfa96231b    # 3384: esp.vadd.s16 q1, q7, q6, trunc
+    PIE_CASE 690, 0xe9f1dd1f    # 3388: esp.vadd.s16.ld.incp q7, x11, q7, q7, q2, trunc
+    PIE_CASE 691, 0x3b87c91f    # 3392: esp.vadd.s16.st.incp q2, x31, q0, q1, q6, trunc
+    PIE_CASE 692, 0x42e4a31b    # 3396: esp.vadd.s32 q6, q2, q0, trunc
+    PIE_CASE 693, 0xdd73c89f    # 3400: esp.vadd.s32.ld.incp q2, x15, q7, q6, q7, trunc
+    PIE_CASE 694, 0x5756d89f    # 3404: esp.vadd.s32.st.incp q6, x29, q5, q2, q5, trunc
+    PIE_CASE 695, 0x6aa2231b    # 3408: esp.vadd.s8 q2, q3, q2, trunc
+    PIE_CASE 696, 0x78f1d91f    # 3412: esp.vadd.s8.ld.incp q6, x11, q7, q3, q6, trunc
+    PIE_CASE 697, 0x62a1c51f    # 3416: esp.vadd.s8.st.incp q1, x11, q2, q3, q0, trunc
+    PIE_CASE 698, 0xc6e4231b    # 3420: esp.vadd.u16 q6, q6, q1, trunc
+    PIE_CASE 699, 0x7105491f    # 3424: esp.vadd.u16.ld.incp q2, x26, q0, q3, q4, trunc
+    PIE_CASE 700, 0xc335451f    # 3428: esp.vadd.u16.st.incp q1, x26, q3, q6, q0, trunc
+    PIE_CASE 701, 0x3ed0a31b    # 3432: esp.vadd.u32 q5, q1, q7, trunc
+    PIE_CASE 702, 0x38134c9f    # 3436: esp.vadd.u32.ld.incp q3, x14, q1, q1, q6, trunc
+    PIE_CASE 703, 0x86304c9f    # 3440: esp.vadd.u32.st.incp q3, x8, q3, q4, q1, trunc
+    PIE_CASE 704, 0x12d0231b    # 3444: esp.vadd.u8 q5, q0, q4, trunc
+    PIE_CASE 705, 0x4443d11f    # 3448: esp.vadd.u8.ld.incp q4, x15, q4, q2, q1, trunc
+    PIE_CASE 706, 0xba46451f    # 3452: esp.vadd.u8.st.incp q1, x28, q4, q5, q6, trunc
+    PIE_CASE 707, 0x2686a01b    # 3456: esp.vcmulas.s16.qacc.h q1, q1, trunc
+    PIE_CASE 708, 0x0f27a29f    # 3460: esp.vcmulas.s16.qacc.h.ld.ip q0, x31, 64, q0, q3, trunc
+    PIE_CASE 709, 0x8b754b9f    # 3464: esp.vcmulas.s16.qacc.h.ld.xp q2, x26, x15, q4, q2, trunc
+    PIE_CASE 710, 0x7e82a01b    # 3468: esp.vcmulas.s16.qacc.l q3, q7, trunc
+    PIE_CASE 711, 0x5d65ae9f    # 3472: esp.vcmulas.s16.qacc.l.ld.ip q3, x27, -64, q2, q7, trunc
+    PIE_CASE 712, 0x6d76d39f    # 3476: esp.vcmulas.s16.qacc.l.ld.xp q4, x29, x15, q3, q3, trunc
+    PIE_CASE 713, 0xa684a01b    # 3480: esp.vcmulas.s8.qacc.h q5, q1, trunc
+    PIE_CASE 714, 0xfa17be9f    # 3484: esp.vcmulas.s8.qacc.h.ld.ip q7, x31, 32, q7, q6, trunc
+    PIE_CASE 715, 0x4ea3579f    # 3488: esp.vcmulas.s8.qacc.h.ld.xp q5, x14, x26, q2, q3, trunc
+    PIE_CASE 716, 0xbe80a01b    # 3492: esp.vcmulas.s8.qacc.l q5, q7, trunc
+    PIE_CASE 717, 0x7859329f    # 3496: esp.vcmulas.s8.qacc.l.ld.ip q4, x10, -80, q3, q6, trunc
+    PIE_CASE 718, 0xb8f4d39f    # 3500: esp.vcmulas.s8.qacc.l.ld.xp q4, x25, x31, q5, q6, trunc
+    PIE_CASE 719, 0x07c6989f    # 3504: esp.vmul.s16 q1, q0, q1, trunc
+    PIE_CASE 720, 0x63c7039f    # 3505: esp.vmul.s16 q7, q3, q0, rdn
+    PIE_CASE 721, 0x93c6021f    # 3512: esp.vmul.s16 q4, q4, q4, trunc, rdn
+    PIE_CASE 722, 0x59be25df    # 3519: esp.vmul.s16.ld.incp q1, x28, q3, q2, q6, trunc
+    PIE_CASE 723, 0x81c3addf    # 3520: esp.vmul.s16.ld.incp q3, x15, q3, q4, q0, rdn
+    PIE_CASE 724, 0xa582a85f    # 3527: esp.vmul.s16.ld.incp q2, x13, q0, q5, q1, trunc, rdn
+    PIE_CASE 725, 0x2eb0039f    # 3534: esp.vmul.s16.s8xs8 q7, q3, q1, q3, rdn
+    PIE_CASE 726, 0x5bbe2cdf    # 3541: esp.vmul.s16.st.incp q3, x28, q1, q2, q6, trunc
+    PIE_CASE 727, 0xafc127df    # 3542: esp.vmul.s16.st.incp q1, x10, q7, q5, q3, rdn
+    PIE_CASE 728, 0x4387b5df    # 3549: esp.vmul.s16.st.incp q5, x31, q3, q2, q0, trunc, rdn
+    PIE_CASE 729, 0x7ef0801f    # 3556: esp.vmul.s32.s16xs16 q0, q7, q3, q7, rdn
+    PIE_CASE 730, 0x63c2981f    # 3563: esp.vmul.s8 q0, q3, q0, trunc
+    PIE_CASE 731, 0x1fc3009f    # 3564: esp.vmul.s8 q1, q0, q7, rdn
+    PIE_CASE 732, 0x3bc2029f    # 3571: esp.vmul.s8 q5, q1, q6, trunc, rdn
+    PIE_CASE 733, 0xf0b9a05f    # 3578: esp.vmul.s8.ld.incp q0, x11, q0, q7, q4, trunc
+    PIE_CASE 734, 0x90c6bc5f    # 3579: esp.vmul.s8.ld.incp q7, x29, q0, q4, q4, rdn
+    PIE_CASE 735, 0x64802adf    # 3586: esp.vmul.s8.ld.incp q2, x8, q5, q3, q1, trunc, rdn
+    PIE_CASE 736, 0x7ebf235f    # 3593: esp.vmul.s8.st.incp q0, x30, q6, q3, q7, trunc
+    PIE_CASE 737, 0xbac4b65f    # 3594: esp.vmul.s8.st.incp q5, x25, q4, q5, q6, rdn
+    PIE_CASE 738, 0x5687bcdf    # 3601: esp.vmul.s8.st.incp q7, x31, q1, q2, q5, trunc, rdn
+    PIE_CASE 739, 0xdfc49b9f    # 3608: esp.vmul.u16 q7, q6, q7, trunc
+    PIE_CASE 740, 0x67c5031f    # 3609: esp.vmul.u16 q6, q3, q1, rdn
+    PIE_CASE 741, 0x37c4031f    # 3616: esp.vmul.u16 q6, q1, q5, trunc, rdn
+    PIE_CASE 742, 0xd138305f    # 3623: esp.vmul.u16.ld.incp q4, x8, q0, q6, q4, trunc
+    PIE_CASE 743, 0xbd47335f    # 3624: esp.vmul.u16.ld.incp q4, x30, q6, q5, q7, rdn
+    PIE_CASE 744, 0xc5063edf    # 3631: esp.vmul.u16.ld.incp q7, x28, q5, q6, q1, trunc, rdn
+    PIE_CASE 745, 0xbf3e38df    # 3638: esp.vmul.u16.st.incp q6, x28, q1, q5, q7, trunc
+    PIE_CASE 746, 0x0343b2df    # 3639: esp.vmul.u16.st.incp q4, x15, q5, q0, q0, rdn
+    PIE_CASE 747, 0x0f04275f    # 3646: esp.vmul.u16.st.incp q1, x24, q6, q0, q3, trunc, rdn
+    PIE_CASE 748, 0x7fc0989f    # 3653: esp.vmul.u8 q1, q3, q7, trunc
+    PIE_CASE 749, 0x93c1019f    # 3654: esp.vmul.u8 q3, q4, q4, rdn
+    PIE_CASE 750, 0xefc0031f    # 3661: esp.vmul.u8 q6, q7, q3, trunc, rdn
+    PIE_CASE 751, 0xb03831df    # 3668: esp.vmul.u8.ld.incp q4, x8, q3, q5, q4, trunc
+    PIE_CASE 752, 0x404030df    # 3669: esp.vmul.u8.ld.incp q4, x8, q1, q2, q0, rdn
+    PIE_CASE 753, 0xbc012c5f    # 3676: esp.vmul.u8.ld.incp q3, x10, q0, q5, q7, trunc, rdn
+    PIE_CASE 754, 0x1e3ca75f    # 3683: esp.vmul.u8.st.incp q1, x25, q6, q0, q7, trunc
+    PIE_CASE 755, 0x8646285f    # 3684: esp.vmul.u8.st.incp q2, x28, q0, q4, q1, rdn
+    PIE_CASE 756, 0xf604badf    # 3691: esp.vmul.u8.st.incp q6, x25, q5, q7, q5, trunc, rdn
+    PIE_CASE 757, 0xc2a7201b    # 3698: esp.vmulas.s16.qacc q6, q0, trunc
+    PIE_CASE 758, 0x52d87d1f    # 3702: esp.vmulas.s16.qacc.ld.ip q7, x8, -48, q2, q4, trunc
+    PIE_CASE 759, 0x5a892e1f    # 3706: esp.vmulas.s16.qacc.ld.xp q3, x10, x24, q2, q6, trunc
+    PIE_CASE 760, 0x04c5f89f    # 3710: esp.vmulas.s16.qacc.ldbc.incp q6, x27, q0, q1, trunc
+    PIE_CASE 761, 0xb7dbee1f    # 3714: esp.vmulas.s16.qacc.st.ip q3, x15, -32, q5, q5, trunc
+    PIE_CASE 762, 0xc78b321f    # 3718: esp.vmulas.s16.qacc.st.xp q4, x14, x24, q6, q1, trunc
+    PIE_CASE 763, 0x8aa3201b    # 3722: esp.vmulas.s16.xacc q4, q2, trunc
+    PIE_CASE 764, 0xc0db621f    # 3726: esp.vmulas.s16.xacc.ld.ip q0, x14, -32, q6, q0, trunc
+    PIE_CASE 765, 0x2c88be1f    # 3730: esp.vmulas.s16.xacc.ld.xp q7, x9, x24, q1, q3, trunc
+    PIE_CASE 766, 0xf9c3611f    # 3734: esp.vmulas.s16.xacc.st.ip q0, x14, 16, q7, q6, trunc
+    PIE_CASE 767, 0x8598321f    # 3738: esp.vmulas.s16.xacc.st.xp q4, x8, x25, q4, q1, trunc
+    PIE_CASE 768, 0x5aa5201b    # 3742: esp.vmulas.s8.qacc q2, q6, trunc
+    PIE_CASE 769, 0x0241f71f    # 3746: esp.vmulas.s8.qacc.ld.ip q5, x11, 48, q0, q0, trunc
+    PIE_CASE 770, 0x8a85b21f    # 3750: esp.vmulas.s8.qacc.ld.xp q4, x27, x24, q4, q2, trunc
+    PIE_CASE 771, 0xe041e89f    # 3754: esp.vmulas.s8.qacc.ldbc.incp q2, x11, q7, q0, trunc
+    PIE_CASE 772, 0x5b57771f    # 3758: esp.vmulas.s8.qacc.st.ip q5, x30, -80, q2, q6, trunc
+    PIE_CASE 773, 0x93a2ba1f    # 3762: esp.vmulas.s8.qacc.st.xp q6, x13, x26, q4, q4, trunc
+    PIE_CASE 774, 0x1ea1201b    # 3766: esp.vmulas.s8.xacc q0, q7, trunc
+    PIE_CASE 775, 0x184ee41f    # 3770: esp.vmulas.s8.xacc.ld.ip q1, x29, 64, q0, q6, trunc
+    PIE_CASE 776, 0x3863a61f    # 3774: esp.vmulas.s8.xacc.ld.xp q1, x15, x14, q1, q6, trunc
+    PIE_CASE 777, 0x6555fb1f    # 3778: esp.vmulas.s8.xacc.st.ip q6, x27, -80, q3, q1, trunc
+    PIE_CASE 778, 0x65f42a1f    # 3782: esp.vmulas.s8.xacc.st.xp q2, x24, x31, q3, q1, trunc
+    PIE_CASE 779, 0xa6a6201b    # 3786: esp.vmulas.u16.qacc q5, q1, trunc
+    PIE_CASE 780, 0x329afe1f    # 3790: esp.vmulas.u16.qacc.ld.ip q7, x13, -32, q1, q4, trunc
+    PIE_CASE 781, 0x72bea41f    # 3794: esp.vmulas.u16.qacc.ld.xp q1, x29, x27, q3, q4, trunc
+    PIE_CASE 782, 0x9481e09f    # 3798: esp.vmulas.u16.qacc.ldbc.incp q0, x11, q4, q5, trunc
+    PIE_CASE 783, 0x5b90e71f    # 3802: esp.vmulas.u16.qacc.st.ip q1, x9, -80, q2, q6, trunc
+    PIE_CASE 784, 0x2f78341f    # 3806: esp.vmulas.u16.qacc.st.xp q5, x8, x15, q1, q3, trunc
+    PIE_CASE 785, 0x72a2201b    # 3810: esp.vmulas.u16.xacc q3, q4, trunc
+    PIE_CASE 786, 0x4085e11f    # 3814: esp.vmulas.u16.xacc.ld.ip q0, x27, 16, q2, q0, trunc
+    PIE_CASE 787, 0x842eb01f    # 3818: esp.vmulas.u16.xacc.ld.xp q4, x29, x10, q4, q1, trunc
+    PIE_CASE 788, 0x7991731f    # 3822: esp.vmulas.u16.xacc.st.ip q4, x10, -80, q3, q6, trunc
+    PIE_CASE 789, 0x251f241f    # 3826: esp.vmulas.u16.xacc.st.xp q1, x30, x9, q1, q1, trunc
+    PIE_CASE 790, 0x0aa4201b    # 3830: esp.vmulas.u8.qacc q0, q2, trunc
+    PIE_CASE 791, 0x9a0c731f    # 3834: esp.vmulas.u8.qacc.ld.ip q4, x24, 112, q4, q6, trunc
+    PIE_CASE 792, 0xa653381f    # 3838: esp.vmulas.u8.qacc.ld.xp q6, x14, x13, q5, q1, trunc
+    PIE_CASE 793, 0x7805649f    # 3842: esp.vmulas.u8.qacc.ldbc.incp q1, x26, q3, q6, trunc
+    PIE_CASE 794, 0xa305f51f    # 3846: esp.vmulas.u8.qacc.st.ip q5, x27, 16, q5, q0, trunc
+    PIE_CASE 795, 0x87f3281f    # 3850: esp.vmulas.u8.qacc.st.xp q2, x14, x31, q4, q1, trunc
+    PIE_CASE 796, 0x76a0201b    # 3854: esp.vmulas.u8.xacc q3, q5, trunc
+    PIE_CASE 797, 0x981b731f    # 3858: esp.vmulas.u8.xacc.ld.ip q4, x14, -16, q4, q6, trunc
+    PIE_CASE 798, 0x88b6b01f    # 3862: esp.vmulas.u8.xacc.ld.xp q4, x29, x27, q4, q2, trunc
+    PIE_CASE 799, 0xfd17761f    # 3866: esp.vmulas.u8.xacc.st.ip q5, x30, -96, q7, q7, trunc
+    PIE_CASE 800, 0x7541a41f    # 3870: esp.vmulas.u8.xacc.st.xp q1, x11, x12, q3, q5, trunc
+    PIE_CASE 801, 0x3fb41e1f    # 3874: esp.vprelu.s16 q4, q7, q1, x24, trunc
+    PIE_CASE 802, 0xfbf2839f    # 3875: esp.vprelu.s16 q7, q6, q7, x13, rdn
+    PIE_CASE 803, 0x27b1009f    # 3882: esp.vprelu.s16 q1, q1, q1, x10, trunc, rdn
+    PIE_CASE 804, 0xcb309d1f    # 3889: esp.vprelu.s8 q2, q2, q6, x9, trunc
+    PIE_CASE 805, 0xab77011f    # 3890: esp.vprelu.s8 q2, q2, q5, x30, rdn
+    PIE_CASE 806, 0x5330839f    # 3897: esp.vprelu.s8 q7, q4, q2, x9, trunc, rdn
+    PIE_CASE 807, 0xc2927c1b    # 3904: esp.vrelu.s16 q0, x25, x12, trunc
+    PIE_CASE 808, 0xdb54e01b    # 3905: esp.vrelu.s16 q6, x13, x25, rdn
+    PIE_CASE 809, 0xce17601b    # 3912: esp.vrelu.s16 q3, x9, x30, trunc, rdn
+    PIE_CASE 810, 0xc0517c1b    # 3919: esp.vrelu.s8 q0, x13, x10, trunc
+    PIE_CASE 811, 0xd192601b    # 3920: esp.vrelu.s8 q4, x25, x12, rdn
+    PIE_CASE 812, 0xdc32e01b    # 3927: esp.vrelu.s8 q7, x11, x13, trunc, rdn
+    PIE_CASE 813, 0x7af0a11b    # 3934: esp.vsadds.s16 q7, q3, x9, trunc
+    PIE_CASE 814, 0xaaa3211b    # 3938: esp.vsadds.s8 q2, q5, x14, trunc
+    PIE_CASE 815, 0xb291a11b    # 3942: esp.vsadds.u16 q1, q5, x11, trunc
+    PIE_CASE 816, 0xc2c1a11b    # 3946: esp.vsadds.u8 q4, q6, x11, trunc
+    PIE_CASE 817, 0x8604301b    # 3950: esp.vsl.s32 q4, q1, trunc
+    PIE_CASE 818, 0x9404241b    # 3954: esp.vsl.u32 q1, q5, trunc
+    PIE_CASE 819, 0xd856611b    # 3958: esp.vsld.16 q0, q6, q0, trunc
+    PIE_CASE 820, 0xdf68711b    # 3959: esp.vsld.16 q4, q7, q7, rdn
+    PIE_CASE 821, 0xc1407d1b    # 3966: esp.vsld.16 q7, q0, q1, trunc, rdn
+    PIE_CASE 822, 0xd53d6d1b    # 3973: esp.vsld.32 q3, q5, q5, trunc
+    PIE_CASE 823, 0xd341711b    # 3974: esp.vsld.32 q4, q4, q3, rdn
+    PIE_CASE 824, 0xc809791b    # 3981: esp.vsld.32 q6, q2, q4, trunc, rdn
+    PIE_CASE 825, 0xd31e791b    # 3988: esp.vsld.8 q6, q4, q7, trunc
+    PIE_CASE 826, 0xdc28711b    # 3989: esp.vsld.8 q4, q7, q4, rdn
+    PIE_CASE 827, 0xc508691b    # 3996: esp.vsld.8 q2, q1, q5, trunc, rdn
+    PIE_CASE 828, 0x1ee7a41b    # 4003: esp.vsmulas.s16.qacc q0, q7, 15, trunc
+    PIE_CASE 829, 0x5b35eb9f    # 4007: esp.vsmulas.s16.qacc.ld.incp q2, x27, q2, q6, 6, trunc
+    PIE_CASE 830, 0x9aa7241b    # 4011: esp.vsmulas.s8.qacc q4, q6, 14, trunc
+    PIE_CASE 831, 0xfd4f779f    # 4015: esp.vsmulas.s8.qacc.ld.incp q5, x30, q7, q7, 9, trunc
+    PIE_CASE 832, 0x96c0241b    # 4019: esp.vsmulas.u16.qacc q4, q5, 0, trunc
+    PIE_CASE 833, 0xa6427b9f    # 4023: esp.vsmulas.u16.qacc.ld.incp q6, x12, q5, q1, 8, trunc
+    PIE_CASE 834, 0x3a80241b    # 4027: esp.vsmulas.u8.qacc q1, q6, 0, trunc
+    PIE_CASE 835, 0x9c54779f    # 4031: esp.vsmulas.u8.qacc.ld.incp q5, x24, q4, q7, 10, trunc
+    PIE_CASE 836, 0x9614381b    # 4035: esp.vsr.s32 q6, q5, rdn
+    PIE_CASE 837, 0x9c14301b    # 4042: esp.vsr.u32 q4, q7, rdn
+    PIE_CASE 838, 0xc4d6751b    # 4049: esp.vsrd.16 q5, q1, q0, trunc
+    PIE_CASE 839, 0xcfe0791b    # 4050: esp.vsrd.16 q6, q3, q3, rdn
+    PIE_CASE 840, 0xc5c86d1b    # 4057: esp.vsrd.16 q3, q1, q5, trunc, rdn
+    PIE_CASE 841, 0xc8b5691b    # 4064: esp.vsrd.32 q2, q2, q0, trunc
+    PIE_CASE 842, 0xddc16d1b    # 4065: esp.vsrd.32 q3, q7, q1, rdn
+    PIE_CASE 843, 0xc5897d1b    # 4072: esp.vsrd.32 q7, q1, q5, trunc, rdn
+    PIE_CASE 844, 0xc196751b    # 4079: esp.vsrd.8 q5, q0, q1, trunc
+    PIE_CASE 845, 0xc7a0751b    # 4080: esp.vsrd.8 q5, q1, q3, rdn
+    PIE_CASE 846, 0xc480751b    # 4087: esp.vsrd.8 q5, q1, q0, trunc, rdn
+    PIE_CASE 847, 0x5ad3251b    # 4094: esp.vssubs.s16 q5, q2, x14, trunc
+    PIE_CASE 848, 0xeab0251b    # 4098: esp.vssubs.s8 q3, q7, x8, trunc
+    PIE_CASE 849, 0x12f2a51b    # 4102: esp.vssubs.u16 q7, q0, x13, trunc
+    PIE_CASE 850, 0x22a1a51b    # 4106: esp.vssubs.u8 q2, q1, x11, trunc
+    PIE_CASE 851, 0xe6e6271b    # 4110: esp.vsub.s16 q6, q7, q1, trunc
+    PIE_CASE 852, 0xa1854e9f    # 4114: esp.vsub.s16.ld.incp q3, x26, q0, q5, q0, trunc
+    PIE_CASE 853, 0x2b965a9f    # 4118: esp.vsub.s16.st.incp q6, x28, q1, q1, q2, trunc
+    PIE_CASE 854, 0x8ae4a71b    # 4122: esp.vsub.s32 q6, q4, q2, trunc
+    PIE_CASE 855, 0x6540dd9f    # 4126: esp.vsub.s32.ld.incp q7, x9, q4, q3, q1, trunc
+    PIE_CASE 856, 0xa346599f    # 4130: esp.vsub.s32.st.incp q6, x28, q4, q5, q0, trunc
+    PIE_CASE 857, 0x1292271b    # 4134: esp.vsub.s8 q1, q0, q4, trunc
+    PIE_CASE 858, 0x6cd1569f    # 4138: esp.vsub.s8.ld.incp q5, x10, q5, q3, q3, trunc
+    PIE_CASE 859, 0xc2e7da9f    # 4142: esp.vsub.s8.st.incp q6, x31, q6, q6, q0, trunc
+    PIE_CASE 860, 0xc6f4271b    # 4146: esp.vsub.u16 q7, q6, q1, trunc
+    PIE_CASE 861, 0x21724a9f    # 4150: esp.vsub.u16.ld.incp q2, x12, q7, q1, q0, trunc
+    PIE_CASE 862, 0x2f54da9f    # 4154: esp.vsub.u16.st.incp q6, x25, q5, q1, q3, trunc
+    PIE_CASE 863, 0xe2f0a71b    # 4158: esp.vsub.u32 q7, q7, q0, trunc
+    PIE_CASE 864, 0x0c06499f    # 4162: esp.vsub.u32.ld.incp q2, x28, q0, q0, q3, trunc
+    PIE_CASE 865, 0x1616559f    # 4166: esp.vsub.u32.st.incp q5, x28, q1, q0, q5, trunc
+    PIE_CASE 866, 0xfab0271b    # 4170: esp.vsub.u8 q3, q7, q6, trunc
+    PIE_CASE 867, 0xfc21529f    # 4174: esp.vsub.u8.ld.incp q4, x10, q2, q7, q7, trunc
+    PIE_CASE 868, 0x8a565e9f    # 4178: esp.vsub.u8.st.incp q7, x28, q5, q4, q2, trunc

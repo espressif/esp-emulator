@@ -35,7 +35,7 @@ const MAGIC: &[u8] = b"ESP";
 const BOARD_TYPE_AT: usize = 0x03;
 const BOARD_TYPE_INTERACT: u8 = 0x16;
 const BOARD_NAME: &[u8] = b"Mosaico Interact";
-/// The name of a module `set:type` puts in the slot.
+/// The name of a module `params["type"]` or `set:type` puts in the slot.
 const OTHER_NAME: &[u8] = b"Mosaico Module";
 const HW_VERSION: u16 = 0x0100;
 
@@ -135,6 +135,16 @@ impl Device for Interact {
         self.keys[1].pin = pin(KEY_R);
         self.pir.pin = pin(PIR);
         self.ldr = pin(LDR);
+        if let Some(raw) = config.params.get("type") {
+            let trimmed = raw.trim();
+            let parsed = trimmed
+                .strip_prefix("0x")
+                .or_else(|| trimmed.strip_prefix("0X"))
+                .map_or_else(|| trimmed.parse::<u8>(), |hex| u8::from_str_radix(hex, 16));
+            if let Ok(board_type @ 1..=255) = parsed {
+                self.rom = identity(board_type);
+            }
+        }
     }
 
     fn claims(&self) -> Vec<Claim> {
@@ -284,6 +294,33 @@ mod tests {
         m.on_input("set:type=0");
         assert_eq!(read(&mut m, &[3], 1), [7], "no module has type 0");
         assert_eq!(m.state().unwrap().get("type"), Some("7"));
+    }
+
+    #[test]
+    fn board_type_can_be_configured_through_params() {
+        let mut m = Interact::default();
+        let params = [("type".to_string(), "7".to_string())].into();
+        m.configure(&PartConfig { params, ..Default::default() });
+        let raw = read(&mut m, &[0], IMAGE_LEN as u32);
+        assert_eq!(raw[3], 7, "camera module set before registration");
+        assert_eq!(u16::from_le_bytes([raw[DESC_CRC], raw[DESC_CRC + 1]]), crc16(&raw[..DESC_CRC]));
+        assert_eq!(m.state().unwrap().get("type"), Some("7"));
+
+        for (raw_val, want, label) in [
+            ("0x11", 0x11, "hex board type"),
+            ("0X11", 0x11, "uppercase hex board type"),
+            (" 7 ", 7, "whitespace-padded board type"),
+            ("0", BOARD_TYPE_INTERACT, "type 0 is ignored"),
+            ("256", BOARD_TYPE_INTERACT, "overflow decimal is ignored"),
+            ("0x100", BOARD_TYPE_INTERACT, "overflow hex is ignored"),
+            ("camera", BOARD_TYPE_INTERACT, "non-numeric type is ignored"),
+            ("", BOARD_TYPE_INTERACT, "empty type is ignored"),
+        ] {
+            let mut part = Interact::default();
+            let params = [("type".to_string(), raw_val.to_string())].into();
+            part.configure(&PartConfig { params, ..Default::default() });
+            assert_eq!(read(&mut part, &[3], 1), [want], "{label}");
+        }
     }
 
     #[test]

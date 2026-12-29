@@ -64,11 +64,25 @@ An ESP-Mosaico board (ESP32-S31) in a browser tab, running its unchanged firmwar
 | ESP32-C6 | RV32IMAC + LP core | Wi-Fi · Bluetooth LE · Thread | ✅ |
 | ESP32-H2 | RV32IMAC | Bluetooth LE · Thread | ✅ |
 | ESP32-P4 | RV32IMAFC ×2 | — | ✅ |
+| ESP32-S2 | Xtensa LX7 | Wi-Fi | ✅ |
 | ESP32-S3 | Xtensa LX7 ×2 | Wi-Fi · Bluetooth LE | ✅ |
 | ESP32-S31 | RV32IMAFC ×2 + LP core | Wi-Fi · Bluetooth LE · Thread | ✅ |
 <!-- chip-list:end -->
 
 Every chip boots its real ROM and bootloader. ESP32-P4 has no radio and gets Wi-Fi through [ESP-Hosted](docs/guides/HOSTED.md). The **[support matrix](docs/guides/FEATURES.md#support-matrix)** shows which peripherals work on each chip and which are not emulated yet.
+
+## Use with AI coding agents
+
+The [`skills/`](skills/README.md) folder teaches an AI coding agent to work with the emulator: run firmware as a test with an exit code, read a crash, attach GDB, find memory leaks, profile, test network firmware, use esptool and eFuses, and drive virtual parts and check their screens. Every command in the skills was run on a real firmware.
+
+In Claude Code:
+
+```
+/plugin marketplace add espressif/esp-emulator
+/plugin install esp-emu@esp-emulator
+```
+
+For other agents that read the Agent Skills format, copy the folders in `skills/` to the place your agent loads skills from.
 
 ## Documentation
 
@@ -82,7 +96,7 @@ Every chip boots its real ROM and bootloader. ESP32-P4 has no radio and gets Wi-
 | [Thread](docs/guides/THREAD.md) | OpenThread on ESP32-C5, C6, H2 and S31 |
 | [Matter](docs/guides/MATTER.md) · [RainMaker](docs/guides/RAINMAKER.md) · [ESP-Hosted](docs/guides/HOSTED.md) | step-by-step setups |
 | [Flashing](docs/guides/FLASHING.md) | esptool, espefuse and `idf.py flash` over a socket |
-| [Host interfaces](docs/guides/HOST-INTERFACES.md) | console input, UART bridges, host control, tracing, co-simulation |
+| [Host interfaces](docs/guides/HOST-INTERFACES.md) | console input, run scripts, UART bridges, host control, tracing, co-simulation |
 | [Virtual parts](docs/guides/PARTS.md) | buttons, sensors, displays and cameras connected to the chip, and how to write your own |
 | [Browser](docs/guides/BROWSER.md) | the WebAssembly build and its JavaScript API |
 

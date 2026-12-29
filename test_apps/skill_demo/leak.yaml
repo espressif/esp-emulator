@@ -1,0 +1,15 @@
+# Fails: each `note` leaves a block behind. Run with --heap-trace.
+steps:
+  - wait-serial: 'demo: ready'
+  - wait-serial: 'net: got ip'     # let startup finish: it allocates too
+  # Once before the mark, so what a first call sets up is not counted.
+  - write-serial: 'note warm-up\n'
+  - wait-serial: { text: 'note: saved 1', timeout: 2s }
+  - control: heap mark
+  - write-serial: 'note one\n'
+  - wait-serial: { text: 'note: saved 2', timeout: 2s }
+  - write-serial: 'note two\n'
+  - wait-serial: { text: 'note: saved 3', timeout: 2s }
+  - write-serial: 'note three\n'
+  - wait-serial: { text: 'note: saved 4', timeout: 2s }
+  - control: { command: heap diff, expect: 'leaked=0 ' }

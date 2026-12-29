@@ -1,10 +1,11 @@
-# The ESP32-S3 TIE board-vs-emulator differential test (tools/internal/pie/silicon
-# in the emulator's source tree, not in the release mirror): the full case set
-# (main/ee/full/, from gen_s3.py there) instead of the smoke suite.
+# The ESP32-S3 TIE and MAC16 board-vs-emulator differential test
+# (tools/internal/pie/silicon in the emulator's source tree, not in the release
+# mirror): the full case set (main/ee/full/, from gen_s3.py there) instead of the
+# smoke suite.
 # Add after sdkconfig.defaults and sdkconfig.defaults.esp32s3, in a build
 # directory of its own.
 CONFIG_EMU_TEST_EE_FULL=y
-# The 3312 cases and their state table are about 1.7 MB on their own, so the
+# The 4456 cases and their state table are about 2.4 MB on their own, so the
 # image takes a 4 MB flash and the app partition of partitions_ee_full.csv.
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y

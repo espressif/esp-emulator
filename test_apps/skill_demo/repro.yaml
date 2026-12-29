@@ -1,0 +1,9 @@
+# debug-firmware: the input that crashes the build. Exit code 1 with a
+# backtrace while the bug is there; exit code 0 once it is fixed.
+name: lookup of a key that is not in the table
+steps:
+  - wait-serial: 'demo: ready'
+  - write-serial: 'lookup wifi\n'
+  - wait-serial: { text: 'lookup: wifi=on', timeout: 2s }
+  - write-serial: 'lookup volume\n'
+  - wait-serial: { text: 'lookup: volume=', timeout: 2s }

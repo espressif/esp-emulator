@@ -5,7 +5,7 @@
  */
 
 /*
- * Load, run and hash one ESP32-S3 TIE case (ee.h). Exceptions inside a case
+ * Load, run and hash one ESP32-S3 TIE or MAC16 case (ee.h). Exceptions inside a case
  * are caught with xt_set_exception_handler, which steps over the instruction
  * so the case's epilogue stores the state as the fault left it.
  */
@@ -78,6 +78,7 @@ void ee_load_case(ee_state_t *st, const ee_case_t *c)
     memcpy(st->f, c->f, sizeof(st->f));
     memcpy(st->a, c->a, sizeof(st->a));
     ee_fill_mem(st->mem, c->mem_seed);
+    memcpy(st->mac, c->mac, sizeof(st->mac));
     for (int k = 0; k < 2; k++) {
         if (c->addr[k].reg >= 0) {
             st->a[c->addr[k].reg] = (uint32_t)(uintptr_t)&st->mem[c->addr[k].off];
@@ -121,5 +122,6 @@ void ee_run_case(ee_state_t *st, const ee_case_t *c, uint32_t out[EE_N_HASH])
     out[EE_H_F] = fnv1a(st->f, sizeof(st->f));
     out[EE_H_A] = fnv1a(a, sizeof(a));
     out[EE_H_MEM] = fnv1a(st->mem, EE_MEM_SIZE);
+    out[EE_H_MAC] = fnv1a(st->mac, sizeof(st->mac));
     out[EE_H_GATE] = st->a[0];
 }

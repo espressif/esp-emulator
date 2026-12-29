@@ -1,0 +1,7 @@
+# run-firmware: the build boots and its console answers.
+name: boot and status
+fail-text: ['Rebooting...', 'abort() was called']
+steps:
+  - wait-serial: 'demo: ready'
+  - write-serial: 'status\n'
+  - wait-serial: { text: 'status: ok', timeout: 2s }

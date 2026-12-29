@@ -5,7 +5,7 @@
  */
 
 /*
- * PIE (ESP32-P4, ESP32-S31): one or two cases per instruction, each checked
+ * PIE (ESP32-P4, ESP32-S31): a few cases per instruction, each checked
  * against what silicon produced. With sdkconfig.pie_full, the full case set
  * instead, printed for the board-vs-emulator differential test.
  */
@@ -168,5 +168,114 @@ bool test_pie_hwloop(void)
     }
     return true;
 }
+
+/* One tap of esp_h264's chroma interpolation: 64 * pixel + 32 in QACC, then
+ * `esp.srcmb.u8.qacc ..., trunc`, the form with bit 29 clear. With CFG.vxrm
+ * 0 the shift drops the half, so the pixels come back unchanged. The words
+ * are .word, as in pie/cases.S. */
+bool test_pie_trunc(void)
+{
+    static uint8_t in[16] __attribute__((aligned(16)));
+    static uint8_t out[16] __attribute__((aligned(16)));
+    static const uint8_t bias = 32, weight = 64;
+
+    for (int i = 0; i < 16; i++) {
+        in[i] = (uint8_t)(i * 17);
+        out[i] = 0xA5;
+    }
+    {
+        /* CFG is not part of the task context: do not inherit a vxrm. */
+        register uint32_t cfg __asm__("a0") = 0;
+        __asm__ volatile("esp.movx.w.cfg %0" :: "r"(cfg));
+    }
+    register uint8_t *src __asm__("a0") = in;
+    register const uint8_t *b __asm__("a1") = &bias;
+    register const uint8_t *w __asm__("a2") = &weight;
+    register uint8_t *dst __asm__("a3") = out;
+    register uint32_t sh __asm__("t3") = 6;
+
+    __asm__ volatile(".word 0x0311001f\n" /* esp.vld.128.ip q0, a0, 0 */
+                     ".word 0x0351989f\n" /* esp.vldbc.8.ip q6, a1, 0 */
+                     ".word 0x03521c9f\n" /* esp.vldbc.8.ip q7, a2, 0 */
+                     ".word 0x8000181b\n" /* esp.mov.u8.qacc q6 */
+                     ".word 0x1e90241b\n" /* esp.vsmulas.u8.qacc q0, q7, 0 */
+                     ".word 0x1fa60c9f\n" /* esp.srcmb.u8.qacc q3, t3, trunc */
+                     ".word 0x83128c1f\n" /* esp.vst.128.ip q3, a3, 0 */
+                     : "+r"(src), "+r"(b), "+r"(w), "+r"(dst)
+                     : "r"(sh)
+                     : "memory");
+    for (int i = 0; i < 16; i++) {
+        if (out[i] != in[i]) {
+            FAIL_MSG("pie_trunc", "pixel %d: %u (want %u)", i, out[i], in[i]);
+            return false;
+        }
+    }
+    return true;
+}
 #endif /* CONFIG_EMU_TEST_PIE_FULL */
 #endif /* EMU_TEST_PIE */
+
+#if SOC_CPU_HAS_PIE
+/* --------------- PIE, as the toolchain assembles it ---------------
+ * The cases above are instruction words in the rev-3 encoding. These are
+ * mnemonics, so they come out in the encoding the app is built for: xespv2p1
+ * with CONFIG_ESP32P4_SELECTS_REV_LESS_V3, xespv2p2 otherwise. Each result is
+ * checked against the same arithmetic in C. */
+bool test_pie_asm(void)
+{
+    static int16_t a[8] __attribute__((aligned(16))) = {1, -2, 30000, -30000, 5, 6, 7, 8};
+    static int16_t b[8] __attribute__((aligned(16))) = {10, -20, 30000, -30000, -5, 0, 100, -100};
+    static int16_t sum[8] __attribute__((aligned(16)));
+    static uint8_t lo[16] __attribute__((aligned(16)));
+
+    /* The first PIE instruction of the task traps into the lazy enable. */
+    __asm__ volatile("esp.zero.q q0");
+
+    register int16_t *pa __asm__("a0") = a;
+    register int16_t *pb __asm__("a1") = b;
+    register int16_t *ps __asm__("a2") = sum;
+    register uint8_t *pl __asm__("a3") = lo;
+    __asm__ volatile("esp.vld.128.ip q0, a0, 0\n"
+                     "esp.vld.128.ip q1, a1, 0\n"
+                     "esp.vadd.s16 q2, q0, q1\n" /* saturates */
+                     "esp.vmin.u8 q3, q0, q1\n"
+                     "esp.vst.128.ip q2, a2, 0\n"
+                     "esp.vst.128.ip q3, a3, 0\n"
+                     : "+r"(pa), "+r"(pb), "+r"(ps), "+r"(pl)
+                     :
+                     : "memory");
+
+    for (int i = 0; i < 8; i++) {
+        int32_t want = (int32_t)a[i] + b[i];
+        want = want > INT16_MAX ? INT16_MAX : want < INT16_MIN ? INT16_MIN : want;
+        if (sum[i] != want) {
+            FAIL_MSG("pie_asm", "vadd.s16 lane %d: %d (want %d)", i, sum[i], (int)want);
+            return false;
+        }
+    }
+    const uint8_t *ba = (const uint8_t *)a, *bb = (const uint8_t *)b;
+    for (int i = 0; i < 16; i++) {
+        uint8_t want = ba[i] < bb[i] ? ba[i] : bb[i];
+        if (lo[i] != want) {
+            FAIL_MSG("pie_asm", "vmin.u8 byte %d: %u (want %u)", i, lo[i], want);
+            return false;
+        }
+    }
+
+    /* CFG through a GPR and back: the two misaligned-access bits. */
+    register uint32_t cfg __asm__("a0") = 3;
+    register uint32_t got __asm__("a1") = 0;
+    __asm__ volatile("esp.movx.w.cfg a0\n"
+                     "esp.movx.r.cfg a1\n"
+                     : "+r"(got)
+                     : "r"(cfg));
+    uint32_t read = got;
+    cfg = 0; /* as IDF expects it: CFG is not part of the task context */
+    __asm__ volatile("esp.movx.w.cfg a0" :: "r"(cfg));
+    if ((read & 3) != 3) {
+        FAIL_MSG("pie_asm", "CFG read back %08" PRIx32 " after writing 3", read);
+        return false;
+    }
+    return true;
+}
+#endif /* SOC_CPU_HAS_PIE */

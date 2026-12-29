@@ -1,0 +1,8 @@
+{
+  "name": "esp-emu",
+  "description": "Agent skills for testing ESP32 firmware on the esp-emu emulator: run scripts with a pass or fail verdict, crash debugging and GDB, memory leaks, profiling, network tests, esptool and eFuses, virtual parts.",
+  "author": { "name": "Espressif Systems", "url": "https://github.com/espressif/esp-emulator" },
+  "homepage": "https://github.com/espressif/esp-emulator/tree/main/skills",
+  "repository": "https://github.com/espressif/esp-emulator",
+  "keywords": ["esp32", "esp-idf", "espressif", "embedded", "firmware", "emulator", "testing", "ci"]
+}

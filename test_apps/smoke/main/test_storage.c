@@ -299,7 +299,11 @@ bool test_sd_card(void)
         .quadhd_io_num = -1,
         .max_transfer_sz = 4096,
     };
+#if CONFIG_IDF_TARGET_ESP32S2
+    esp_err_t err = spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO);
+#else
     esp_err_t err = spi_bus_initialize(SPI2_HOST, &bus, SDSPI_DEFAULT_DMA);
+#endif
     if (err != ESP_OK) { FAIL_MSG(TN, "spi bus: %s", esp_err_to_name(err)); return false; }
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     sdspi_device_config_t dev = SDSPI_DEVICE_CONFIG_DEFAULT();

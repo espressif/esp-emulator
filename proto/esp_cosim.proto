@@ -164,6 +164,12 @@ message EmulatorMessage {
     UsbTransfer usb_transfer = 44;  // consumer -> emu
     UsbResult usb_result = 45;      // emu -> consumer
 
+    // A USB device outside the emulator, the chip its host, on ROUTER.
+    // See UsbDeviceClaim.
+    UsbPort usb_port = 54;    // emu -> consumer
+    UsbToken usb_token = 55;  // emu -> consumer
+    UsbReply usb_reply = 56;  // consumer -> emu
+
     // The rest of a CAN bus, a TWAI controller one node of it, on ROUTER.
     // See TwaiClaim.
     TwaiBus twai_bus = 46;  // emu -> consumer
@@ -364,6 +370,11 @@ message PartConfig {
   // is not in `pins`, EN having no GPIO number; the part claims EN (EnClaim)
   // and drives it with EnDrive.
   repeated string en_pins = 5;
+  // Optional board-level key/value parameters passed once at configuration
+  // time (for example, {"type": "7"} to set a module's identity EEPROM before
+  // registration, without racing an on_input call). Unknown keys are ignored
+  // by parts that do not use them.
+  map<string, string> params = 6;
 }
 
 // What a part that sees asks to be shown: a picture's size, its layout and
@@ -420,6 +431,7 @@ message Claim {
     SdioClaim sdio = 26;
     SdioHostClaim sdio_host = 27;
     I2cSwitchClaim i2c_switch = 28;
+    UsbDeviceClaim usb_device = 29;
   }
 }
 
@@ -879,6 +891,115 @@ message UsbResult {
   bytes data = 3;
   // How many bytes of UsbTransfer.data the device took.
   uint32 sent = 4;
+}
+
+// "I am the USB device plugged into this port."
+//
+// The mirror of UsbHostClaim: the firmware runs the port's controller in
+// host mode (ESP-IDF's USB Host Library) and the consumer is what is plugged
+// in. It is there from the moment the claim is in until the consumer leaves,
+// which the firmware sees as a device connected and then pulled out. Ports
+// count as for UsbHostClaim. A device the emulator had in the port
+// (`--usb-device`) is out of it while the claim holds.
+//
+// The emulator keeps the electrical end: VBUS, connection detect and the bus
+// reset are the controller's, and the consumer is told of them (UsbPort).
+// Everything above that is the consumer's, from its descriptors on: it is
+// sent each thing the host asks (UsbToken) and answers it (UsbReply).
+//
+// The emulator does not stop for an answer. Until one comes the host is
+// held off as by a NAK, and emulated time goes on; a token the consumer
+// never answers is a device that never answers, and the firmware sees its own
+// timeout. An endpoint with nothing to say needs no answer until it has
+// something: an IN token left open is an interrupt or bulk endpoint waiting.
+//
+// What crosses is a transfer's data in as few pieces as it takes, not
+// packets: no data toggles, no handshake packets, no frame numbers. Control,
+// bulk and interrupt endpoints; isochronous transfers are not modelled, nor
+// are suspend and remote wake-up.
+//
+// One UsbDeviceClaim per consumer: a UsbReply names no port. A port another
+// consumer has a device in is refused. A consumer may hold a UsbHostClaim on
+// the same port: which of the two is live follows the mode the firmware puts
+// the controller in.
+//
+// A .wasm part may hold one: it is told UsbPort and UsbToken through
+// part_on_message and sends its UsbReplys from part_poll.
+message UsbDeviceClaim {
+  uint32 port = 1;
+  // The speed the device signals: full or high. A high-speed device on a
+  // full-speed port, or one the firmware holds to full speed, links at full
+  // speed; UsbPort says which.
+  UsbSpeed speed = 2;
+}
+
+// The host port the device is plugged into, on ROUTER to the consumer that
+// claims it: sent once the claim is in, and whenever it changes.
+message UsbPort {
+  // The firmware has VBUS on. False while its host stack is not running:
+  // nothing is asked of the device.
+  bool powered = 1;
+  // How many bus resets the port has ended since the claim, or since the
+  // chip's own reset, which starts the count again. At each the
+  // device is at address 0 and unconfigured again, and every token still
+  // open is void: answers to them are dropped.
+  uint32 resets = 2;
+  // The speed the link came up at at the last reset; unspecified before the
+  // first.
+  UsbSpeed speed = 3;
+}
+
+// One thing the chip's host asks of the device, on ROUTER to the consumer
+// that claims the port, stamped (sim_time_ns) with the time it was asked.
+// Answer each with a UsbReply quoting `id`.
+//
+// One token is open per endpoint and direction at a time; endpoint 0 has
+// one in all. The host asks again only once the last was answered.
+message UsbToken {
+  uint64 id = 1;
+  // The device address the token carries: 0 until SET_ADDRESS. A device
+  // answers only its own; the emulator does not filter.
+  uint32 address = 2;
+  // The endpoint address as in its descriptor: the number in bits 0..3, bit
+  // 7 set for an IN token. A SETUP is on endpoint 0 with bit 7 clear.
+  uint32 endpoint = 3;
+  // A SETUP packet, 8 bytes; empty for IN and OUT tokens. It starts a
+  // control transfer whatever state the last one was left in.
+  bytes setup = 4;
+  // An OUT token: what the host sends, all that is left of its transfer,
+  // which goes as packets of `max_packet`. Empty with no `setup` and bit 7
+  // clear is a zero-length packet, such as a control transfer's status stage.
+  bytes data = 5;
+  // An IN token: the most bytes the host takes, a whole number of packets.
+  uint32 length = 6;
+  // The endpoint's packet size as the host has it.
+  uint32 max_packet = 7;
+}
+
+enum UsbHandshake {
+  USB_HANDSHAKE_UNSPECIFIED = 0;
+  // SETUP and OUT: taken. IN: here is the data.
+  USB_HANDSHAKE_ACK = 1;
+  // Not now: the host asks again, with a new token.
+  USB_HANDSHAKE_NAK = 2;
+  // The endpoint is halted, or on endpoint 0 the request is not supported.
+  USB_HANDSHAKE_STALL = 3;
+  // Nothing: no such endpoint, or not this device's address. The host
+  // reports a transaction error.
+  USB_HANDSHAKE_NONE = 4;
+}
+
+// The device's answer to a UsbToken, on ROUTER, applied when it arrives.
+message UsbReply {
+  uint64 id = 1;
+  UsbHandshake handshake = 2;
+  // IN, with ACK: what the device sends, at most UsbToken.length, as whole
+  // packets except the last. A last packet shorter than `max_packet`, or no
+  // data at all, ends the host's transfer.
+  bytes data = 3;
+  // OUT, with ACK: how many bytes of UsbToken.data the device took, a whole
+  // number of packets. 0 takes all of it, as does any number past its end.
+  uint32 taken = 4;
 }
 
 // "I am the serial device on these two pads."
@@ -1363,7 +1484,8 @@ message PulseDrive {
 // it: a block's waveform (RMT, LEDC, MCPWM) or the firmware's own writes, each
 // edge at its time. A run is sent once it holds 512 widths, at each ClockSync
 // heartbeat, at every pass while a consumer holds the clock (so before
-// TimeWaiting), and before a ChipReset: at most a heartbeat after its edges.
+// TimeWaiting), before a GpioLevel or EnLevel broadcast, and before a
+// ChipReset: at most a heartbeat after its edges.
 message GpioEdges {
   uint32 pin = 1;
   bool first_level = 2;

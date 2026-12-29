@@ -333,6 +333,18 @@ bool test_eth(void)
     }
     if (g_eth_ip.addr == 0) { FAIL_MSG(TN, "IP address is 0.0.0.0"); goto fail; }
 
+    /* The default config is RGMII where the EMAC has 1000M, RMII elsewhere. */
+#if SOC_EMAC_SUPPORT_1000M
+    const eth_speed_t want_speed = ETH_SPEED_1000M;
+#else
+    const eth_speed_t want_speed = ETH_SPEED_100M;
+#endif
+    eth_speed_t speed = ETH_SPEED_10M;
+    if (esp_eth_ioctl(eth_handle, ETH_CMD_G_SPEED, &speed) != ESP_OK || speed != want_speed) {
+        FAIL_MSG(TN, "link speed %d, expected %d", (int)speed, (int)want_speed);
+        goto fail;
+    }
+
     ESP_LOGI(TAG, "  ETH connected, IP=" IPSTR, IP2STR(&g_eth_ip));
     vSemaphoreDelete(g_eth_sem);
     return true;

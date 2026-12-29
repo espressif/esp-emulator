@@ -80,5 +80,5 @@ the chip and the part, one JSON line each: here, the edges the knob put on
 
 Put both next to `board.json`, the firmware as `pcnt_encoder-esp32c6.bin`,
 and run as above. The firmware builds for every chip with a pulse counter
-(ESP32-C5, C6, H2, P4, S3 and S31; the ESP32-C3 has none) on the same pins;
+(ESP32-C5, C6, H2, P4, S2, S3 and S31; the ESP32-C3 has none) on the same pins;
 pass that chip to `--chip`.

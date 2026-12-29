@@ -14,6 +14,59 @@ esp-emu \
 
 Standard input is also forwarded to UART RX line-by-line.
 
+## Run Scripts
+
+`--script FILE` runs a test as a list of steps, one after another, and ends
+the run with a verdict. The file is YAML:
+
+```yaml
+name: button press
+fail-text: ['Rebooting...', 'abort() was called']
+steps:
+  - wait-serial: 'BUTTON: ready'
+  - control: part button input press
+  - wait-serial: 'BUTTON: pressed'
+  - delay: 50ms
+  - control: part button input release
+  - wait-serial: { text: 'BUTTON: released', timeout: 2s }
+```
+
+```sh
+esp-emu --chip esp32c3 --firmware gpio_button-esp32c3.bin \
+        --cosim-board board.json --timeout 60s --script press.yaml
+echo $?    # 0: every step done
+```
+
+| Step | What it does |
+|------|--------------|
+| `wait-serial: TEXT` | Go on once the console has printed TEXT. The search starts where the previous `wait-serial` matched, or at the last restart of the chip, so text printed while another step ran is still found (the last megabyte of it). With `{ text: TEXT, timeout: 2s }` the step fails if TEXT has not appeared after that much emulated time. |
+| `write-serial: TEXT` | Send TEXT to the console, as if typed. `\n` and `\r` are a newline and a carriage return in either kind of quotes. |
+| `delay: 50ms` | Let emulated time pass: `us`, `ms`, `s` or `m`, the unit required. |
+| `control: COMMAND` | One [control channel](#host-control-channel) command: `reset`, `sd eject`, `part NAME input KIND`, and the rest. An `err` reply fails the step. With `{ command: COMMAND, expect: TEXT }` the reply must also contain TEXT, which is how a script checks `part NAME state`. `--control-tcp` is not needed. |
+
+At the top of the file, `name` is free text, and `fail-text` is one text or a
+list of them that fails the run wherever the console prints it, as
+`--fail-text` does.
+
+The run ends with exit code 0 when the last step is done, 1 when a step fails,
+a fail text is printed or the firmware crashes, 2 when the file does not
+parse, and 3 when `--timeout` runs out or the run is interrupted first. The reason is on standard error:
+
+```text
+Script: completed, 6 steps
+Script: failed at step 6 (wait-serial): 'BUTTON: released' did not appear within 2s
+Script: timed out at step 3 (wait-serial)
+```
+
+Delays and step timeouts count emulated time, so they mean the same on a fast
+and a slow computer. `--timeout` is time on your computer: give it enough for
+the whole run, and treat exit code 3 as "no verdict".
+
+A text that is a number goes in quotes (`wait-serial: '42'`), and `--exit-on`
+cannot be combined with `--script`: end the script with a `wait-serial`.
+
+A script has no loops. Generate a long one from a shell or Python loop.
+
 ## UART1 TCP Bridge
 
 `--uart1-tcp HOST:PORT` exposes UART1 as a TCP server, independent of the
@@ -54,6 +107,7 @@ value, or `err: ...`). An empty line gets no reply.
 | `reset --soft` | software reset |
 | `en low` | pulls the chip's EN (CHIP_PU) pin low: the chip is held in reset and runs nothing, while emulated time and the board's parts go on |
 | `en high` | lets EN go: the chip boots as from power-on (`esp_reset_reason()` is `ESP_RST_POWERON`), once no part holds EN low either |
+| `heap mark`, `heap diff`, `heap report` | with `--heap-trace`: count the heap blocks made from now on, report those still allocated, report every allocated block. See [Heap Tracing](#heap-tracing) |
 | `erase-flash` | as `esptool erase-flash`, on the running machine's flash |
 | `erase-region OFFSET LENGTH` | as `esptool erase-region`; numbers in hex or decimal |
 | `write-region OFFSET FILE` | as `esptool write-flash`, reading the data from a path |
@@ -64,7 +118,7 @@ value, or `err: ...`). An empty line gets no reply.
 | `ping` | answers `ok` |
 | `help` | `ok`, then every command with its arguments, separated by ` \| `, on one line |
 | `part list` | the `--cosim-board` parts, by name |
-| `part NAME add MODULE [PIN=GPIO ...] [addr=N]` | plugs a `.wasm` part in while the firmware runs, wired as a board file's entry; a refusal leaves the board as it was |
+| `part NAME add MODULE [PIN=GPIO ...] [addr=N] [param:KEY=VALUE ...]` | plugs a `.wasm` part in while the firmware runs, wired as a board file's entry; a refusal leaves the board as it was |
 | `part NAME remove` | takes a part off the board: its pins and claims are let go |
 | `part NAME input KIND` | hands a part an interaction it understands, e.g. `press` |
 | `part NAME input KIND after MS` | the same, MS of **emulated** time from now, so `press` then `release after 3000` is a 3 s hold on the device's clock however slowly the emulator runs |
@@ -330,7 +384,7 @@ emulator (`examples/parts/inmp441`, `examples/parts/max98357a`), and
 `--i2s-wav` and `--i2s-wav-in` do the same job from files, without a
 device.
 
-`camera` is a DVP camera sensor on ESP32-S3, ESP32-P4 or
+`camera` is a DVP camera sensor on ESP32-S2, ESP32-S3, ESP32-P4 or
 ESP32-S31: it answers the sensor's SCCB probe on the I2C pads and sends
 frames to the chip's camera receiver, which the stock `esp_driver_cam` DVP
 controller (and `esp_video` on top of it) then delivers. The pads are the
@@ -410,8 +464,48 @@ pattern stops, and its frames arrive at the times it stamps them. Without a
 sensor, `--csi-sensor` answers the probe and the test pattern runs. A `.wasm`
 part can be the CSI sensor too (`examples/parts/ov5647`).
 
+`usb-device` is the other way round: a USB device plugged into a port the
+firmware runs as a USB host (ESP-IDF's USB Host Library), on ESP32-S2,
+ESP32-S3, ESP32-P4 or ESP32-S31. The
+device is in the port from the moment the consumer connects until it leaves,
+which the firmware sees as a device connected and then pulled out:
+
+```sh
+esp-emu --chip esp32p4 --firmware cdc_acm_host/build/merged_flash.bin --cosim-tcp 127.0.0.1:5597 &
+python3 tools/cosim-tcp.py 5597 usb-device --kind cdc-acm --echo
+python3 tools/cosim-tcp.py 5597 usb-device --kind hid-keyboard --type "hello\n"
+python3 tools/cosim-tcp.py 5597 usb-device --kind msc --image disk.img
+```
+
+`cdc-acm` is a serial port that prints what the firmware writes, sends
+`--send TEXT` when the firmware opens it and echoes with `--echo`;
+`hid-keyboard` types `--type TEXT` as a boot keyboard; `msc` is a
+mass-storage disk over `--image FILE` (`--ro` write-protects it). `--vid` and `--pid`
+replace the IDs, `--speed high` signals a high-speed device. IDF's
+`usb_host_lib`, `cdc_acm_host`, `hid_host` and `msc` host examples run
+against it unchanged. Another device is a `Gadget` subclass in
+`tools/cosim_tcp/devices/usb_device.py`: its descriptors, its class requests
+and what its endpoints send and take.
+
+The claim names a port and a speed (`usb_device_claim(port, speed)`). The
+emulator keeps the electrical end, and `usb_port(payload)` says whether the
+firmware has VBUS on, how many bus resets have ended and the link's speed;
+at each reset the device is at address 0 again. Everything else is a token
+the host sends and the device answers: `usb_token(payload)` gives its id,
+the device address, the endpoint (bit 7 for IN), an 8-byte `setup` or an OUT
+token's data, and for an IN token the most bytes the host takes;
+`usb_reply(at_ns, ident, handshake, data, taken)` answers it with `ack`,
+`nak`, `stall` or `none`. The emulator never stops for a device: until the
+answer comes the host is held off as by a NAK, so an IN token may be left
+open until the endpoint has something to send. Data crosses as transfers in
+as few pieces as it takes, not packets; isochronous endpoints, data toggles,
+suspend and remote wake-up are not modelled. Without a consumer,
+`--usb-device cdc-acm` plugs in the emulator's own serial port and
+`--usb-device msc:FILE` its own disk, which is the faster of the two disks:
+each of a consumer's answers costs a round trip in emulated time.
+
 `usb-host` is the computer a USB device firmware is plugged into, on a
-USB-OTG port of ESP32-S3, ESP32-P4 or ESP32-S31. Without it the emulator's
+USB-OTG port of ESP32-S2, ESP32-S3, ESP32-P4 or ESP32-S31. Without it the emulator's
 own host enumerates the device and serves a CDC-ACM console; with it that
 host is off the port, and the consumer enumerates the device and runs every
 transfer, so a mass-storage or HID firmware has something at the other end
@@ -547,6 +641,8 @@ esp-emu --chip esp32c6 --firmware build/merged.bin \
 # Timeline: drag run.json into https://ui.perfetto.dev (or chrome://tracing)
 # Summary tables on localhost:
 python3 tools/trace-view.py run.json 8081
+# The same tables as text, for a terminal or a script:
+python3 tools/trace-view.py run.json --print
 ```
 
 The timeline gives one swimlane per task, so a context switch is a slice
@@ -571,3 +667,62 @@ less than one tick can be missed. It answers "where did the time go", not
 `--trace-pc-period N` sets the PC sampling rate in ticks (default 16, `0`
 disables). A trace from a run that was killed or timed out still loads — the
 format permits an unterminated array.
+
+## Heap Tracing
+
+`--heap-trace` follows every block the firmware allocates and frees, whatever
+it calls to do so (`malloc`, `heap_caps_malloc`, `pvPortMalloc`, `new`), and
+remembers where each was made. Nothing is built into the firmware: there is no
+Kconfig option, no rebuild and no cost in its RAM or CPU time. It needs
+`--elf`, on any chip.
+
+```bash
+esp-emu --chip esp32c3 --firmware build/merged-binary.bin \
+        --elf build/app.elf --heap-trace --timeout 20s
+```
+
+The run ends with the blocks still allocated, on stderr, by the function that
+asked for the memory and the source line of the request, with its callers:
+
+```
+Heap trace: 952 allocations, 716 frees, peak 75105 bytes; 236 blocks live, 69485 bytes
+     BYTES   BLOCKS  ALLOCATED AT
+     24320        6  xTaskCreatePinnedToCore (components/freertos/esp_additions/freertos_tasks_c_additions.h:229) < app_main < ...
+      5504       40  xQueueGenericCreate (components/freertos/FreeRTOS-Kernel/queue.c:545) < xQueueCreateMutex < pthread_mutex_init < ...
+```
+
+Most of these are not leaks: a firmware keeps its tasks, queues and drivers
+for as long as it runs. A leak is memory one piece of work leaves behind each
+time it is done. To find one, mark the heap, do the work several times, and
+ask what is left, on the control channel or from a [run script](#run-scripts):
+
+```yaml
+steps:
+  - wait-serial: 'demo: ready'
+  - wait-serial: 'net: got ip'           # let startup finish: it allocates too
+  - write-serial: 'note warm-up\n'        # once first: what a first call sets up is not a leak
+  - wait-serial: 'note: saved 1'
+  - control: heap mark
+  - write-serial: 'note one\n'
+  - wait-serial: 'note: saved 2'
+  - write-serial: 'note two\n'
+  - wait-serial: 'note: saved 3'
+  - control: { command: heap diff, expect: 'leaked=0 ' }
+```
+
+| command | reply | effect |
+|---|---|---|
+| `heap mark` | `ok` | blocks made from now on are counted by `heap diff` |
+| `heap diff` | `ok leaked=BYTES blocks=N` | the blocks made since the mark that are still allocated; their table goes to stderr |
+| `heap report` | `ok live=BYTES blocks=N` | every allocated block; its table goes to stderr |
+
+A place that shows as many blocks as the work was repeated is the leak. A
+block that is replaced each time (the old one freed, a new one made) shows
+once, with the latest size.
+
+Limits: the callers after the first are found by scanning the stack on the
+RISC-V chips and may include a function that is not one; blocks allocated
+before the application starts are not followed; a firmware's own memory pool
+is one block. A chip reset starts the table over. With `--gdb`, a breakpoint
+set on an allocator function itself (`multi_heap_malloc` and the like) does
+not stop: the trace takes that break.

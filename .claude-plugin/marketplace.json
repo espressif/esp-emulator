@@ -1,0 +1,12 @@
+{
+  "name": "esp-emulator",
+  "description": "Agent skills for testing ESP32 firmware on the esp-emu emulator, without hardware.",
+  "owner": { "name": "Espressif Systems", "url": "https://github.com/espressif/esp-emulator" },
+  "plugins": [
+    {
+      "name": "esp-emu",
+      "source": "./",
+      "description": "Run, debug, profile and test ESP-IDF firmware on esp-emu: run scripts, GDB, heap and CPU tracing, networking, esptool and eFuses, virtual parts."
+    }
+  ]
+}

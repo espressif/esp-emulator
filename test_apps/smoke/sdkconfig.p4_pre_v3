@@ -1,0 +1,6 @@
+# Variant: ESP32-P4 silicon before v3.0. The image links against the rev 0 ROM
+# and encodes PIE as xespv2p1; tests/idf/test_app_smoke.rs runs it on that ROM
+# with eFuses stating v1.3. USB-Serial-JTAG is the console, since that ROM
+# keeps its console selector elsewhere.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

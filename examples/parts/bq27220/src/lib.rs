@@ -51,8 +51,9 @@ const FULL_ACCESS_KEY: u16 = 0xFFFF;
 const DATA_MEMORY: std::ops::Range<u16> = 0x9000..0x9400;
 const DATA_MEMORY_SIZE: usize = 0x400;
 
-/// `BatteryStatus()`: discharging, and full.
+/// `BatteryStatus()`: discharging, battery present, and full.
 const STATUS_DSG: u16 = 1 << 0;
+const STATUS_BATTPRES: u16 = 1 << 3;
 const STATUS_FC: u16 = 1 << 9;
 /// `OperationStatus()`: the security mode at bits 1..2, initialisation
 /// complete, and CONFIG UPDATE mode.
@@ -83,6 +84,7 @@ struct Bq27220 {
     millivolts: u16,
     milliamps: i16,
     celsius: f32,
+    present: bool,
 }
 
 impl Default for Bq27220 {
@@ -101,6 +103,7 @@ impl Default for Bq27220 {
             millivolts: 3900,
             milliamps: 0,
             celsius: 25.0,
+            present: true,
         };
         gauge.put(STATE_OF_HEALTH, 100);
         gauge.status();
@@ -162,13 +165,16 @@ impl Device for Bq27220 {
     }
 
     /// `set:charge=<percent>`, `set:voltage=<mV>`, `set:current=<mA>` (below
-    /// zero while discharging) and `set:temperature=<°C>`.
+    /// zero while discharging), `set:temperature=<°C>`, and
+    /// `set:present=<0|1>`.
     fn on_input(&mut self, name: &str) {
         match set_value(name) {
             Some(("charge", v)) => self.soc = v.clamp(0.0, 100.0) as u16,
             Some(("voltage", v)) => self.millivolts = v.clamp(0.0, 5000.0) as u16,
             Some(("current", v)) => self.milliamps = v.clamp(-5000.0, 5000.0) as i16,
             Some(("temperature", v)) => self.celsius = v.clamp(-40.0, 85.0) as f32,
+            Some(("present", 0.0)) => self.present = false,
+            Some(("present", 1.0)) => self.present = true,
             _ => return,
         }
         self.measure();
@@ -180,7 +186,8 @@ impl Device for Bq27220 {
                 .set("charge", self.soc)
                 .set("voltage", self.millivolts)
                 .set("current", self.milliamps)
-                .set("temperature", self.celsius),
+                .set("temperature", self.celsius)
+                .set("present", self.present),
         )
     }
 }
@@ -199,8 +206,9 @@ impl Bq27220 {
         self.put(STATE_OF_CHARGE, self.soc);
         self.put(REMAINING_CAPACITY, (u32::from(CAPACITY_MAH) * u32::from(self.soc) / 100) as u16);
         let dsg = if self.milliamps < 0 { STATUS_DSG } else { 0 };
+        let present = if self.present { STATUS_BATTPRES } else { 0 };
         let full = if self.soc >= 100 { STATUS_FC } else { 0 };
-        self.put(BATTERY_STATUS, dsg | full);
+        self.put(BATTERY_STATUS, dsg | present | full);
     }
 
     /// `OperationStatus()` from the security mode and CONFIG UPDATE.
@@ -286,7 +294,8 @@ mod tests {
         assert_eq!(word(&mut g, &[VOLTAGE]), 3900);
         assert_eq!(word(&mut g, &[TEMPERATURE]), 2982);
         assert_eq!(word(&mut g, &[REMAINING_CAPACITY]), 1600);
-        assert_eq!(word(&mut g, &[BATTERY_STATUS]), 0);
+        assert_eq!(word(&mut g, &[BATTERY_STATUS]), STATUS_BATTPRES);
+        assert_eq!(g.state().unwrap().get("present"), Some("true"));
     }
 
     #[test]
@@ -304,8 +313,26 @@ mod tests {
         g.on_input("set:current=-250");
         assert_eq!(word(&mut g, &[STATE_OF_CHARGE]), 100);
         assert_eq!(word(&mut g, &[CURRENT]) as i16, -250);
-        assert_eq!(word(&mut g, &[BATTERY_STATUS]), STATUS_DSG | STATUS_FC);
+        assert_eq!(word(&mut g, &[BATTERY_STATUS]), STATUS_DSG | STATUS_BATTPRES | STATUS_FC);
         assert_eq!(g.state().unwrap().get("charge"), Some("100"));
+    }
+
+    #[test]
+    fn battery_presence_toggles_battpres() {
+        let mut g = gauge();
+        g.on_input("set:present=0");
+        assert_eq!(word(&mut g, &[BATTERY_STATUS]) & STATUS_BATTPRES, 0);
+        assert_eq!(g.state().unwrap().get("present"), Some("false"));
+        // Values other than 0 or 1 are ignored rather than coerced.
+        for ignored in ["set:present=-1", "set:present=0.5", "set:present=2", "present:on"] {
+            g.on_input(ignored);
+            assert_eq!(word(&mut g, &[BATTERY_STATUS]) & STATUS_BATTPRES, 0, "{ignored}");
+        }
+        g.on_input("set:present=1");
+        assert_eq!(word(&mut g, &[BATTERY_STATUS]) & STATUS_BATTPRES, STATUS_BATTPRES);
+        assert_eq!(g.state().unwrap().get("present"), Some("true"));
+        g.on_input("present:off");
+        assert_eq!(word(&mut g, &[BATTERY_STATUS]) & STATUS_BATTPRES, STATUS_BATTPRES);
     }
 
     fn send(g: &mut Bq27220, write: &[u8]) {

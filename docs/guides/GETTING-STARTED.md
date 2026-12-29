@@ -71,7 +71,7 @@ The emulator runs the merged flash image of an ESP-IDF project. This is the same
 
 ```sh
 cd your-esp-idf-project
-idf.py set-target esp32c3    # or esp32, esp32c5, esp32c6, esp32h2, esp32p4, esp32s3, esp32s31
+idf.py set-target esp32c3    # or esp32, esp32c5, esp32c6, esp32h2, esp32p4, esp32s2, esp32s3, esp32s31
 idf.py build
 idf.py merge-bin             # writes build/merged-binary.bin
 ```
@@ -84,17 +84,18 @@ esp-emu --chip esp32c3 --firmware build/merged-binary.bin
 
 The firmware's console output appears in your terminal, and what you type is sent to the firmware's console. Press Ctrl-C to stop the emulator.
 
-The mask ROM of each chip is built into esp-emu (ESP32 rev 3, C3 rev 3, C5 rev 1.0, C6 rev 0, H2 rev 0, P4 rev 3, S3 rev 0, S31). You need `--rom <path>` only if you want another chip revision or your own ROM, for example one from `~/.espressif/tools/esp-rom-elfs/`.
+The mask ROM of each chip is built into esp-emu (ESP32 rev 3, C3 rev 3, C5 rev 1.0, C6 rev 0, H2 rev 0, P4 rev 3, S2 rev 0, S3 rev 0, S31). You need `--rom <path>` only if you want another chip revision or your own ROM, for example one from `~/.espressif/tools/esp-rom-elfs/`.
 
 ### Common options
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--chip <CHIP>` | (required) | `esp32`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32h2`, `esp32p4`, `esp32s3` or `esp32s31` |
+| `--chip <CHIP>` | (required) | `esp32`, `esp32c3`, `esp32c5`, `esp32c6`, `esp32h2`, `esp32p4`, `esp32s2`, `esp32s3` or `esp32s31` |
 | `--firmware <PATH>` | (required) | The merged flash image |
 | `--elf <PATH>...` | — | The application ELF file. It gives function names in backtraces and is required for Bluetooth LE and Thread |
 | `--timeout <DURATION>` | — | Stop after this long (`5s`, `500ms`) |
 | `--exit-on <STRING>` | — | Stop with exit code 0 when the console prints this text |
+| `--script <FILE>` | — | Run a test as a list of steps and exit with a verdict ([run scripts](HOST-INTERFACES.md#run-scripts)) |
 | `--inject <DATA>` | — | Text to send to the console (`\n` for a newline). Can be repeated |
 | `--inject-on <STRING>` | — | Console output that triggers the matching `--inject`. Can be repeated |
 | `--net <BACKEND>` | `tap0` on Linux if it exists, otherwise `user` | `user` (no setup, any OS), `user,hostfwd=tcp::H-:G`, `tap,ifname=tap0` (Linux), `vmnet` (macOS) |

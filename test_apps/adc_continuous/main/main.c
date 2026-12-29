@@ -59,7 +59,7 @@ static bool cali_init(adc_unit_t unit, adc_channel_t chan)
 #elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
     (void)chan;
     adc_cali_line_fitting_config_t cfg = {
-        .unit_id = unit, .atten = ATTEN, .bitwidth = ADC_BITWIDTH_DEFAULT,
+        .unit_id = unit, .atten = ATTEN, .bitwidth = SOC_ADC_DIGI_MAX_BITWIDTH,
     };
     err = adc_cali_create_scheme_line_fitting(&cfg, &s_cali);
 #endif

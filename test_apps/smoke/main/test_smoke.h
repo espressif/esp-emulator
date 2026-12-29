@@ -220,8 +220,15 @@ bool test_crypto_ecdsa_export_pubkey(void);
 bool test_pie(void);
 /* A hardware loop that ends on a compressed instruction. */
 bool test_pie_hwloop(void);
+/* `esp.srcmb.u8.qacc` with `trunc`, as esp_h264's decoder uses it. */
+bool test_pie_trunc(void);
 /* sdkconfig.pie_full: the full case set, printed instead of checked. */
 void pie_print_all(void);
+#endif
+#if SOC_CPU_HAS_PIE
+/* PIE as the toolchain assembles it, in the encoding of the build's -march:
+ * the one case that also runs for ESP32-P4 before v3.0. */
+bool test_pie_asm(void);
 #endif
 
 /* --- test_ee.c ---

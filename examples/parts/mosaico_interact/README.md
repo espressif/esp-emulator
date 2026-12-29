@@ -29,7 +29,9 @@ For the left slot of an ESP-Mosaico V1.2:
 ```
 
 For the right slot the pins are `KEY_L` 11, `KEY_R` 10, `PIR` 5, `LDR` 46, and
-the address is 81. A pin left out is not connected.
+the address is 81. A pin left out is not connected. To identify another module
+before the firmware probes the slot, pass `"params": { "type": "7" }` (a JSON
+string in decimal or `0x` hex, `1`–`255`) in the board file or `PartConfig`.
 
 ## Use it
 

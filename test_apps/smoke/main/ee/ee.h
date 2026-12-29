@@ -5,7 +5,7 @@
  */
 
 /*
- * ESP32-S3 TIE (`ee.*`) single-instruction cases: the state a case loads
+ * ESP32-S3 TIE (`ee.*`) and MAC16 single-instruction cases: the state a case loads
  * before its instruction and stores after it, the case table that
  * tools/internal/pie/silicon/gen_s3.py emits, and the runner. How test_ee.c
  * uses them, checked or printed: tools/internal/pie/silicon/README.md. Both
@@ -36,6 +36,7 @@ typedef struct __attribute__((aligned(16))) {
     uint32_t a[16];         /* a2..a15 as the instruction left them; a[0] is CPENABLE
                                after a gate case's instruction, a[1] unused */
     uint8_t mem[EE_MEM_SIZE];
+    uint32_t mac[6];        /* MAC16: ACCLO, ACCHI, m0..m3 */
 } ee_state_t;
 
 _Static_assert(offsetof(ee_state_t, qacc_l) == 128, "harness.S offsets");
@@ -45,6 +46,7 @@ _Static_assert(offsetof(ee_state_t, ua) == 192, "harness.S offsets");
 _Static_assert(offsetof(ee_state_t, f) == 208, "harness.S offsets");
 _Static_assert(offsetof(ee_state_t, a) == 272, "harness.S offsets");
 _Static_assert(offsetof(ee_state_t, mem) == 336, "harness.S offsets");
+_Static_assert(offsetof(ee_state_t, mac) == 1360, "harness.S offsets");
 
 typedef struct {
     void (*fn)(ee_state_t *st);
@@ -67,6 +69,7 @@ typedef struct {
         int16_t off;
     } addr[2];
     uint32_t mem_seed;
+    uint32_t mac[6];        /* ACCLO, ACCHI, m0..m3 */
 } ee_case_t;
 
 /* What a case left behind: the trap cause (0xff if none) and one FNV-1a hash
@@ -74,7 +77,7 @@ typedef struct {
  * buffer, so the hashes do not depend on where an image puts it; `gate` is
  * CPENABLE after a gate case's instruction, 0 otherwise. */
 enum { EE_H_TRAP, EE_H_Q, EE_H_QACC, EE_H_ACCX, EE_H_CTRL, EE_H_UA, EE_H_F, EE_H_A, EE_H_MEM,
-       EE_H_GATE, EE_N_HASH };
+       EE_H_MAC, EE_H_GATE, EE_N_HASH };
 
 /* The generated case table (cases.c). The committed subset (ee/) also
  * carries the hashes each case produced on silicon (gen_s3.py --expect). */

@@ -1,0 +1,13 @@
+# test-with-virtual-parts: a push button on GPIO 9, pressed and held.
+name: button press
+fail-text: ['Rebooting...']
+steps:
+  - wait-serial: 'demo: ready'
+  - control: part button input press
+  - wait-serial: { text: 'presses: 1', timeout: 1s }
+  - control: { command: part button state, expect: pressed=true }
+  - delay: 3s
+  - control: part button input release
+  - control: { command: part button state, expect: pressed=false }
+  - write-serial: 'status\n'
+  - wait-serial: { text: 'status: ok presses=1', timeout: 2s }
